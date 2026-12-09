@@ -10,6 +10,13 @@ export interface DateRange {
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const validTime = (time: string) => timePattern.test(time);
 
+export function formatTimeInput(raw: string) {
+  const [hours, ...parts] = raw.replace(/[^0-9:]/g, '').split(':');
+  if (parts.length) return `${hours.slice(0, 2)}:${parts.join('').slice(0, 2)}`;
+  const digits = hours.slice(0, 4);
+  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+}
+
 export function validDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000')) return false;
   try {
@@ -29,6 +36,18 @@ export function nowInZone(timezone: string, instant = Temporal.Now.instant()): L
 
 export function addDays(date: string, days: number) {
   return Temporal.PlainDate.from(date).add({ days }).toString();
+}
+
+export function inferEndDate(start: LocalTime, endTime: string) {
+  if (
+    validDate(start.date) &&
+    validTime(start.time) &&
+    validTime(endTime) &&
+    endTime < start.time
+  ) {
+    return addDays(start.date, 1);
+  }
+  return start.date;
 }
 
 export function dayOffset(from: string, to: string) {

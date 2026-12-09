@@ -15,14 +15,16 @@ export function StatisticsPage({
   preferences,
   today,
   revision,
+  weekAnchor,
 }: {
   preferences: UserPreferences;
   today: string;
   revision: number;
+  weekAnchor?: string;
 }) {
   const { t, i18n } = useTranslation();
   const [pagination, setPagination] = useState({ key: '', page: 1 });
-  const period = usePeriod(today, preferences.weekStart, 'month');
+  const period = usePeriod(today, preferences.weekStart, weekAnchor ? 'week' : 'month', weekAnchor);
   const { result, retry } = useRecords(period.range, revision, period.valid);
   const entries = useMemo(
     () => (result?.state === 'ready' ? result.records.map(({ entry }) => entry) : []),

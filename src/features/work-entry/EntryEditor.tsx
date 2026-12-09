@@ -1,12 +1,24 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { LockKeyhole, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, LockKeyhole, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { addDays, dayOffset, formatDate, formatDuration, validDate } from '../../domain/calendar';
-import { calculateShift } from '../../domain/calculation';
-import type { BreakDraft, EntryDraft, EntryRecord, UserPreferences } from '../../domain/types';
+import {
+  addDays,
+  dayOffset,
+  formatDate,
+  formatDuration,
+  inferEndDate,
+  validDate,
+} from '../../domain/calendar';
+import type {
+  BreakDraft,
+  EntryDraft,
+  EntryRecord,
+  LocalTime,
+  UserPreferences,
+} from '../../domain/types';
 import { Dialog } from '../../components/Dialog';
 import { RevisionConflict } from '../../repositories/contracts';
-import { EntryValidationError } from '../../services/workEntries';
+import { EntryValidationError, previewEntry } from '../../services/workEntries';
 import { workEntries } from '../../app/dependencies';
 import { BreakEditor } from './BreakEditor';
 import { TimeField } from './TimeField';
@@ -26,36 +38,68 @@ export function EntryEditor({
 }) {
   const { t, i18n } = useTranslation();
   const [draft, setDraft] = useState(initial);
+  const [manualEndDate, setManualEndDate] = useState(
+    () => initial.end.date !== inferEndDate(initial.start, initial.end.time),
+  );
+  const [confirmRecalculation, setConfirmRecalculation] = useState(false);
+  const lastWorkDate = useRef(initial.start.date);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const inProgress = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rule = record?.entry.calculationRuleSnapshot ?? preferences.rule;
-  const preview = calculateShift(draft, rule);
+  const preview = previewEntry(draft, rule, record);
+  const needsRecalculation =
+    record?.entry.calculationVersion === 1 && preview.ok && preview.value.calculationVersion === 2;
+  const automaticOvernight = !manualEndDate && draft.end.date !== draft.start.date;
   const duration = (minutes: number) =>
     formatDuration(minutes, preferences.durationFormat, i18n.language);
 
-  function changeDate(date: string) {
+  function changeStart(start: LocalTime) {
+    setConfirmRecalculation(false);
+    const previousDate = lastWorkDate.current;
+    const moveDates = validDate(start.date) && start.date !== previousDate;
+    if (moveDates) lastWorkDate.current = start.date;
+
     setDraft((previous) => {
-      const { start, end, breaks } = previous;
-      if (!validDate(date) || !validDate(start.date))
-        return { ...previous, start: { date, time: start.time } };
-      const shiftDate = (value: string) =>
-        validDate(value) ? addDays(date, dayOffset(start.date, value)) : value;
+      const moveDate = (time: LocalTime): LocalTime =>
+        moveDates && validDate(time.date)
+          ? { date: addDays(start.date, dayOffset(previousDate, time.date)), time: time.time }
+          : time;
+      const end = moveDate(previous.end);
       return {
         ...previous,
-        start: { date, time: start.time },
-        end: { date: shiftDate(end.date), time: end.time },
-        breaks: breaks.map((item) =>
-          item.start
-            ? { ...item, start: { date: shiftDate(item.start.date), time: item.start.time } }
-            : item,
-        ),
+        start,
+        end: manualEndDate ? end : { ...end, date: inferEndDate(start, end.time) },
+        breaks: moveDates
+          ? previous.breaks.map((item) =>
+              item.start ? { ...item, start: moveDate(item.start) } : item,
+            )
+          : previous.breaks,
       };
     });
   }
 
+  function changeEnd(end: LocalTime) {
+    setConfirmRecalculation(false);
+    setDraft((previous) => ({
+      ...previous,
+      end: manualEndDate ? end : { ...end, date: inferEndDate(previous.start, end.time) },
+    }));
+  }
+
+  function toggleEndDate() {
+    if (manualEndDate)
+      setDraft((previous) => ({
+        ...previous,
+        end: { date: inferEndDate(previous.start, previous.end.time), time: previous.end.time },
+      }));
+    setConfirmRecalculation(false);
+    setManualEndDate(!manualEndDate);
+  }
+
   function updateBreaks(change: (previous: BreakDraft[]) => BreakDraft[]) {
+    setConfirmRecalculation(false);
     setDraft((previous) => ({ ...previous, breaks: change(previous.breaks) }));
   }
 
@@ -75,7 +119,7 @@ export function EntryEditor({
     setError('');
     try {
       if (kind === 'deleted' && record) await workEntries.archive(record);
-      else await workEntries.save(draft, rule, record);
+      else await workEntries.save(draft, rule, record, confirmRecalculation);
       onSaved(kind);
     } catch (failure) {
       setError(
@@ -157,22 +201,14 @@ export function EntryEditor({
         <div className="dialog-body editor-body">
           <fieldset className="editor-fields" disabled={busy}>
             <div className="field-grid">
-              <label>
+              <label className="full-field">
                 {t('entry.date')}
                 <input
                   type="date"
                   autoFocus
                   value={draft.start.date}
-                  onChange={(event) => changeDate(event.target.value)}
-                />
-              </label>
-              <label>
-                {t('entry.endDate')}
-                <input
-                  type="date"
-                  value={draft.end.date}
                   onChange={(event) =>
-                    setDraft({ ...draft, end: { date: event.target.value, time: draft.end.time } })
+                    changeStart({ date: event.target.value, time: draft.start.time })
                   }
                 />
               </label>
@@ -180,14 +216,42 @@ export function EntryEditor({
                 label={t('entry.start')}
                 value={draft.start}
                 timezone={draft.timezone}
-                onChange={(start) => setDraft({ ...draft, start })}
+                onChange={changeStart}
               />
               <TimeField
                 label={t('entry.end')}
                 value={draft.end}
                 timezone={draft.timezone}
-                onChange={(end) => setDraft({ ...draft, end })}
+                onChange={changeEnd}
               />
+              <div className="end-date-control full-field">
+                {automaticOvernight && (
+                  <p className="muted" role="status">
+                    {t('entry.nextDay')}
+                  </p>
+                )}
+                <button
+                  className="button button--quiet button--small"
+                  type="button"
+                  aria-expanded={manualEndDate}
+                  onClick={toggleEndDate}
+                >
+                  <CalendarDays size={15} />
+                  {t(manualEndDate ? 'entry.autoEndDate' : 'entry.changeEndDate')}
+                </button>
+              </div>
+              {manualEndDate && (
+                <label className="full-field">
+                  {t('entry.endDate')}
+                  <input
+                    type="date"
+                    value={draft.end.date}
+                    onChange={(event) =>
+                      changeEnd({ date: event.target.value, time: draft.end.time })
+                    }
+                  />
+                </label>
+              )}
             </div>
             <div className="form-meta">
               <span>{t('entry.timeHint')}</span>
@@ -201,18 +265,18 @@ export function EntryEditor({
                 <button
                   type="button"
                   className="button button--outline button--small"
+                  aria-label={t('entry.addBreak')}
                   onClick={() =>
                     updateBreaks((items) => [
                       ...items,
-                      { id: crypto.randomUUID(), name: '', durationMinutes: 15, isPaid: false },
+                      { id: crypto.randomUUID(), name: '', durationMinutes: 15 },
                     ])
                   }
                 >
                   <Plus size={16} />
-                  {t('entry.addBreak')}
+                  {t('entry.addBreakShort')}
                 </button>
               </div>
-              {!draft.breaks.length && <p className="muted">{t('entry.noBreaks')}</p>}
               {draft.breaks.map((item, index) => (
                 <BreakEditor
                   key={item.id}
@@ -266,17 +330,26 @@ export function EntryEditor({
                   <dt>{t('entry.actual')}</dt>
                   <dd>{duration(preview.value.calculation.actualWorkMinutes)}</dd>
                 </div>
-                <div>
-                  <dt>{t('entry.credited')}</dt>
-                  <dd>{duration(preview.value.calculation.creditedWorkMinutes)}</dd>
-                </div>
-                <div>
-                  <dt>{t('entry.adjustment')}</dt>
-                  <dd>{duration(preview.value.calculation.roundingDifferenceMinutes)}</dd>
-                </div>
+                {preview.value.calculationVersion === 2 && (
+                  <div>
+                    <dt>{t('entry.adjustment')}</dt>
+                    <dd>{duration(preview.value.calculation.roundingDifferenceMinutes)}</dd>
+                  </div>
+                )}
               </dl>
             )}
           </div>
+          {needsRecalculation && (
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={confirmRecalculation}
+                disabled={busy}
+                onChange={(event) => setConfirmRecalculation(event.target.checked)}
+              />
+              {t('entry.confirmRecalculation')}
+            </label>
+          )}
           {error && (
             <p className="error-text" role="alert">
               {t(`error.${error}`)}

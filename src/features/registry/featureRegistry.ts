@@ -47,6 +47,7 @@ export const featureRegistry = {
     permissions: [],
     minimumTeams: 2,
   },
+  'teams.overview': { phase: 1, state: 'enabled', modules: ['local'], permissions: [] },
   'teams.create': {
     phase: 3,
     state: 'planned',

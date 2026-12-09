@@ -9,6 +9,8 @@ import {
   draftForRecord,
 } from '../src/services/workEntries';
 import { calculateStatistics, selectRecords } from '../src/domain/statistics';
+import { selectStartPage } from '../src/domain/startPage';
+import { legacyEntry, phase1Fixtures, seedPhase1Database } from './phase1-fixture';
 import { isFeatureAvailable, localFeatures } from '../src/features/registry/featureRegistry';
 
 const defaults: UserPreferences = {
@@ -50,7 +52,7 @@ describe('IndexedDB and work-entry service', () => {
     const { reopen, service, draft } = setup();
     const shift = draft({
       note: 'Initial note\nSearch this line',
-      breaks: [{ id: crypto.randomUUID(), name: 'Lunch', durationMinutes: 30, isPaid: false }],
+      breaks: [{ id: crypto.randomUUID(), name: 'Lunch', durationMinutes: 30 }],
     });
     await service.save(shift, INITIAL_RULE);
     const { entries } = reopen();
@@ -76,7 +78,7 @@ describe('IndexedDB and work-entry service', () => {
     const shift = draft({
       note: 'private',
       end: { date: '2026-12-10', time: '02:01' },
-      breaks: [{ id: crypto.randomUUID(), name: 'Lunch', durationMinutes: 15, isPaid: true }],
+      breaks: [{ id: crypto.randomUUID(), name: 'Lunch', durationMinutes: 15 }],
     });
     await service.save(shift, INITIAL_RULE);
     await service.save(
@@ -94,18 +96,31 @@ describe('IndexedDB and work-entry service', () => {
       startTime: '07:01',
       endTime: '02:01',
       endDayOffset: 1,
-      breaks: [{ isPaid: true }],
+      breaks: [{ name: 'Lunch', durationMinutes: 15 }],
     });
     const next = await service.newDraft(defaults.timezone);
     expect(next.note).toBe('');
     expect(next.breaks[0].id).not.toBe(shift.breaks[0].id);
     expect((await preferences.getContext(team))?.startTime).toBe('08:27');
   });
+  it('skips a zero-length break with unfinished optional time without remembering invalid values', async () => {
+    const { service, preferences, entries, draft } = setup();
+    const shift = draft({
+      breaks: [{ id: 'skip', name: '', start: { date: '', time: '1' }, durationMinutes: 0 }],
+    });
+    await service.save(shift, INITIAL_RULE);
+    expect((await entries.get(shift.id))?.breaks).toEqual([]);
+    expect((await preferences.getContext(PERSONAL))?.breaks[0]).toMatchObject({
+      durationMinutes: 0,
+      startDayOffset: undefined,
+      startTime: undefined,
+    });
+  });
   it('does not mutate defaults after validation fails', async () => {
     const { service, preferences, draft } = setup();
     await expect(
       service.save(
-        draft({ breaks: [{ id: 'bad', name: '', durationMinutes: -15, isPaid: false }] }),
+        draft({ breaks: [{ id: 'bad', name: '', durationMinutes: -15 }] }),
         INITIAL_RULE,
       ),
     ).rejects.toMatchObject({ reason: 'invalidBreakDuration' });
@@ -188,6 +203,8 @@ describe('feature availability', () => {
   it('shows local functionality without surfacing planned work or disabled features', () => {
     expect(isFeatureAvailable('context.personal', localFeatures)).toBe(true);
     expect(isFeatureAvailable('journal.personal', localFeatures)).toBe(true);
+    expect(isFeatureAvailable('teams.overview', localFeatures)).toBe(true);
+    expect(isFeatureAvailable('teams.join', localFeatures)).toBe(false);
     expect(isFeatureAvailable('context.personal', { ...localFeatures, modules: new Set() })).toBe(
       false,
     );
@@ -199,5 +216,83 @@ describe('feature availability', () => {
       }),
     ).toBe(false);
     expect(isFeatureAvailable('reports.send', localFeatures)).toBe(false);
+  });
+});
+
+describe('Phase 1 migration', () => {
+  it('preserves historical totals, metadata, dates, notes and templates in place', async () => {
+    const name = `test-${crypto.randomUUID()}`;
+    await seedPhase1Database({ name, fixtures: phase1Fixtures });
+    const { entries, preferences } = createLocalRepositories(name, () => defaults);
+    const service = createWorkEntryService(entries, preferences);
+    const saved = (await entries.get(legacyEntry.id))!;
+    expect(saved.entry).toMatchObject({
+      id: legacyEntry.id,
+      schemaVersion: 2,
+      calculationVersion: 1,
+      revision: 3,
+      startDateTime: legacyEntry.startDateTime,
+      endDateTime: legacyEntry.endDateTime,
+      roundedWorkMinutes: 465,
+      actualWorkMinutes: 435,
+      roundingDifferenceMinutes: 0,
+      calculationRuleSnapshot: legacyEntry.calculationRuleSnapshot,
+    });
+    expect(saved.entry).not.toHaveProperty('creditedWorkMinutes');
+    expect(saved.note?.text).toBe('Existing private note');
+    expect(
+      saved.breaks.map(({ id, durationMinutes, sortOrder }) => [id, durationMinutes, sortOrder]),
+    ).toEqual([
+      ['legacy-break-1', 30, 0],
+      ['legacy-break-2', 15, 1],
+    ]);
+    expect(saved.breaks[0]).not.toHaveProperty('isPaid');
+    expect(await entries.get('legacy-archived')).toBeUndefined();
+    const template = (await preferences.getContext(PERSONAL))!;
+    expect(template.breaks[0]).toEqual({ name: 'Coffee', durationMinutes: 30 });
+    expect((await preferences.getUser()).theme).toBe('dark');
+    expect(
+      calculateStatistics((await entries.list(PERSONAL)).map(({ entry }) => entry)).totalMinutes,
+    ).toBe(465);
+
+    const draft = draftForRecord(saved);
+    draft.note = 'Edited without recalculation';
+    draft.breaks[0].name = 'Renamed';
+    draft.breaks.reverse();
+    await service.save(draft, INITIAL_RULE, saved);
+    const edited = (await entries.get(saved.entry.id))!;
+    expect(edited.entry).toMatchObject({
+      calculationVersion: 1,
+      roundedWorkMinutes: 465,
+      revision: 4,
+    });
+    expect(edited.note?.text).toBe(draft.note);
+    expect(edited.breaks.map(({ name }) => name)).toEqual(['Lunch', 'Renamed']);
+
+    const changed = draftForRecord(edited);
+    changed.end = { ...changed.end, time: '14:15' };
+    await expect(service.save(changed, INITIAL_RULE, edited)).rejects.toMatchObject({
+      reason: 'legacyRecalculation',
+    });
+    expect((await entries.get(saved.entry.id))?.entry.roundedWorkMinutes).toBe(465);
+    await service.save(changed, INITIAL_RULE, edited, true);
+    expect((await entries.get(saved.entry.id))?.entry).toMatchObject({
+      calculationVersion: 2,
+      roundedWorkMinutes: 450,
+      actualWorkMinutes: 450,
+      revision: 5,
+      calculationRuleSnapshot: legacyEntry.calculationRuleSnapshot,
+    });
+  });
+});
+
+describe('startup screen', () => {
+  it.each([
+    [false, false, 'home'],
+    [true, false, 'home'],
+    [true, true, 'home'],
+    [false, true, 'teams'],
+  ])('with history %s and an own team %s opens %s', (hasHistory, hasOwnTeam, expected) => {
+    expect(selectStartPage(hasHistory, hasOwnTeam)).toBe(expected);
   });
 });

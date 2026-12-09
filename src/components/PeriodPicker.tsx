@@ -13,9 +13,14 @@ import type { WeekStart } from '../domain/types';
 
 const periods: Period[] = ['day', 'week', 'month', 'year', 'custom', 'all'];
 
-export function usePeriod(today: string, weekStart: WeekStart, initial: Period) {
+export function usePeriod(
+  today: string,
+  weekStart: WeekStart,
+  initial: Period,
+  initialAnchor = today,
+) {
   const [period, setPeriod] = useState<Period>(initial);
-  const [anchor, setAnchor] = useState(today);
+  const [anchor, setAnchor] = useState(initialAnchor);
   const [custom, setCustom] = useState<DateRange>({ from: today, to: today });
   const range = periodRange(period, anchor, weekStart, custom);
   const valid = !range || validRange(range);

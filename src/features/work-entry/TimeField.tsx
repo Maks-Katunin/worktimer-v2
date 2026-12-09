@@ -1,7 +1,13 @@
-import { useId } from 'react';
+import { useId, type ChangeEvent } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { resolveTime, stepTime, validDate, validTime } from '../../domain/calendar';
+import {
+  formatTimeInput,
+  resolveTime,
+  stepTime,
+  validDate,
+  validTime,
+} from '../../domain/calendar';
 import type { LocalTime, Occurrence } from '../../domain/types';
 
 export function TimeField({
@@ -19,6 +25,23 @@ export function TimeField({
   const id = useId();
   const canStep = validTime(value.time) && validDate(value.date);
   const ambiguous = resolveTime(value, timezone).status === 'ambiguous';
+  function changeTime(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const raw = input.value;
+    const time = formatTimeInput(raw);
+    if (time !== raw) {
+      const before = raw.slice(0, input.selectionStart ?? raw.length);
+      const digitsBefore = before.replace(/[^0-9]/g, '').length;
+      const separator = time.indexOf(':');
+      const afterSeparator =
+        separator !== -1 &&
+        (digitsBefore > separator || (digitsBefore === separator && before.includes(':')));
+      const caret = Math.min(time.length, digitsBefore + Number(afterSeparator));
+      input.value = time;
+      input.setSelectionRange(caret, caret);
+    }
+    onChange({ date: value.date, time });
+  }
   return (
     <div className="time-field">
       <label htmlFor={id}>{label}</label>
@@ -35,10 +58,10 @@ export function TimeField({
           id={id}
           type="text"
           autoComplete="off"
-          placeholder="HH:MM"
-          maxLength={5}
+          inputMode="numeric"
+          placeholder={t('entry.timePlaceholder')}
           value={value.time}
-          onChange={(event) => onChange({ date: value.date, time: event.target.value })}
+          onChange={changeTime}
         />
         <button
           type="button"

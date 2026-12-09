@@ -18,12 +18,14 @@ export function Journal({
   revision,
   onAdd,
   onEdit,
+  onView,
 }: {
   preferences: UserPreferences;
   today: string;
   revision: number;
   onAdd?: () => void;
   onEdit: (id: string) => void;
+  onView: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [query, setQuery] = useState('');
@@ -95,7 +97,12 @@ export function Journal({
                 </span>
               </div>
               {visible.length ? (
-                <EntryList records={visible} format={preferences.durationFormat} onEdit={onEdit} />
+                <EntryList
+                  records={visible}
+                  format={preferences.durationFormat}
+                  onEdit={onEdit}
+                  onView={onView}
+                />
               ) : (
                 <div className="empty-state">
                   <span className="empty-icon">

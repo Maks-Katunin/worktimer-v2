@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { calculateShift, roundMinutes } from '../src/domain/calculation';
 import {
   formatDuration,
+  formatTimeInput,
+  inferEndDate,
   movePeriod,
   periodRange,
   resolveTime,
@@ -16,17 +18,16 @@ const base = {
   end: { date: '2026-12-09', time: '16:31' },
   breaks: [] as BreakDraft[],
 };
-const rest = (durationMinutes: number, isPaid = false, id = 'break'): BreakDraft => ({
+const rest = (durationMinutes: number, id = 'break'): BreakDraft => ({
   id,
   name: '',
   durationMinutes,
-  isPaid,
 });
 
 describe('calculation engine', () => {
-  it('keeps the exact input and handles paid and unpaid breaks independently', () => {
+  it('deducts every nonzero break without changing exact input', () => {
     const result = calculateShift(
-      { ...base, breaks: [rest(30), rest(15, true, 'paid'), rest(0, false, 'skipped')] },
+      { ...base, breaks: [rest(30), rest(15, 'second'), rest(0, 'skipped')] },
       noRounding,
     );
     expect(result).toMatchObject({
@@ -35,11 +36,8 @@ describe('calculation engine', () => {
         calculation: {
           shiftDurationMinutes: 570,
           totalBreakMinutes: 45,
-          paidBreakMinutes: 15,
-          unpaidBreakMinutes: 30,
           actualWorkMinutes: 525,
-          creditedWorkMinutes: 540,
-          roundedWorkMinutes: 540,
+          roundedWorkMinutes: 525,
           roundingDifferenceMinutes: 0,
         },
         startDateTime: '2026-12-09T07:01:00Z',
@@ -47,7 +45,7 @@ describe('calculation engine', () => {
     });
     expect(base.start.time).toBe('07:01');
   });
-  it('rounds credited time after breaks and leaves original durations intact', () => {
+  it('rounds actual time after breaks and leaves original durations intact', () => {
     expect(
       calculateShift(
         { ...base, end: { ...base.end, time: '16:39' }, breaks: [rest(30)] },
@@ -58,7 +56,7 @@ describe('calculation engine', () => {
       value: {
         calculation: {
           shiftDurationMinutes: 578,
-          creditedWorkMinutes: 548,
+          actualWorkMinutes: 548,
           roundedWorkMinutes: 555,
           roundingDifferenceMinutes: 7,
         },
@@ -146,7 +144,7 @@ describe('calculation engine', () => {
           ...base,
           breaks: [
             { ...rest(30), start: { ...base.start, time: '10:00' } },
-            { ...rest(15, true, 'second'), start: { ...base.start, time: '10:15' } },
+            { ...rest(15, 'second'), start: { ...base.start, time: '10:15' } },
           ],
         },
         INITIAL_RULE,
@@ -170,6 +168,35 @@ describe('calendar and time display', () => {
   });
   it('keeps a cleared input empty', () => {
     expect(stepTime({ date: '2026-12-09', time: '' }, 1).time).toBe('');
+  });
+  it.each([
+    ['0600', '06:00'],
+    ['1730', '17:30'],
+    ['0701', '07:01'],
+    ['2359', '23:59'],
+    ['17:30', '17:30'],
+    ['17:0', '17:0'],
+    ['7:30', '7:30'],
+    ['', ''],
+    ['2501', '25:01'],
+  ])('formats editable time %s without rounding', (input, expected) => {
+    expect(formatTimeInput(input)).toBe(expected);
+  });
+  it.each([
+    ['06:00', '18:00', '2026-12-09', 720],
+    ['22:00', '06:00', '2026-12-10', 480],
+    ['06:00', '06:00', '2026-12-09', 0],
+  ])('infers the end date for %s to %s', (startTime, endTime, expectedDate, minutes) => {
+    const start = { date: '2026-12-09', time: startTime };
+    const date = inferEndDate(start, endTime);
+    expect(date).toBe(expectedDate);
+    const result = calculateShift({ ...base, start, end: { date, time: endTime } }, noRounding);
+    if (minutes)
+      expect(result).toMatchObject({
+        ok: true,
+        value: { calculation: { shiftDurationMinutes: minutes } },
+      });
+    else expect(result).toEqual({ ok: false, error: 'invalidOrder' });
   });
   it('formats minutes without modifying them', () => {
     expect(formatDuration(555, 'hoursMinutes', 'en')).toBe('9:15');

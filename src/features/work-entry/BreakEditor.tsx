@@ -109,14 +109,6 @@ export function BreakEditor({
           </label>
         )}
       </div>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={item.isPaid}
-          onChange={(event) => onChange({ ...item, isPaid: event.target.checked })}
-        />
-        {t('entry.paid')}
-      </label>
     </fieldset>
   );
 }

@@ -46,7 +46,6 @@ export function calculateShift(
   if (shiftDurationMinutes <= 0) return { ok: false, error: 'invalidOrder' };
 
   let totalBreakMinutes = 0;
-  let paidBreakMinutes = 0;
   const timed: { from: number; to: number }[] = [];
   const breakStartTimes = new Map<string, string>();
 
@@ -56,7 +55,6 @@ export function calculateShift(
       return { ok: false, error: 'invalidBreakDuration' };
     if (duration === 0) continue;
     totalBreakMinutes += duration;
-    if (item.isPaid) paidBreakMinutes += duration;
     if (!item.start) continue;
     const resolved = resolveTime(item.start, draft.timezone);
     if (!('time' in resolved))
@@ -81,21 +79,17 @@ export function calculateShift(
   )
     return { ok: false, error: 'invalidRule' };
 
-  const unpaidBreakMinutes = totalBreakMinutes - paidBreakMinutes;
-  const creditedWorkMinutes = shiftDurationMinutes - unpaidBreakMinutes;
-  const roundedWorkMinutes = roundMinutes(creditedWorkMinutes, rule);
+  const actualWorkMinutes = shiftDurationMinutes - totalBreakMinutes;
+  const roundedWorkMinutes = roundMinutes(actualWorkMinutes, rule);
   return {
     ok: true,
     value: {
       calculation: {
         shiftDurationMinutes,
         totalBreakMinutes,
-        paidBreakMinutes,
-        unpaidBreakMinutes,
-        actualWorkMinutes: shiftDurationMinutes - totalBreakMinutes,
-        creditedWorkMinutes,
+        actualWorkMinutes,
         roundedWorkMinutes,
-        roundingDifferenceMinutes: roundedWorkMinutes - creditedWorkMinutes,
+        roundingDifferenceMinutes: roundedWorkMinutes - actualWorkMinutes,
       },
       startDateTime: start.time.toInstant().toString(),
       endDateTime: end.time.toInstant().toString(),

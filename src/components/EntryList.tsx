@@ -7,10 +7,12 @@ export function EntryList({
   records,
   format,
   onEdit,
+  onView,
 }: {
   records: JournalRecord[];
   format: DurationFormat;
   onEdit: (id: string) => void;
+  onView: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   return (
@@ -23,42 +25,49 @@ export function EntryList({
         });
         return (
           <li className="entry-row" key={entry.id}>
-            <div className="entry-date-icon">
-              <CalendarDays size={18} aria-hidden="true" />
-            </div>
-            <div className="entry-info">
-              <strong>{date}</strong>
-              <div className="entry-meta">
-                <span>
-                  {t('entry.timeRange', { start: entry.start.time, end: entry.end.time })}
+            <button
+              type="button"
+              className="entry-open"
+              aria-label={`${t('entry.details')} · ${date} · ${entry.start.time}`}
+              onClick={() => onView(entry.id)}
+            >
+              <span className="entry-date-icon">
+                <CalendarDays size={18} aria-hidden="true" />
+              </span>
+              <span className="entry-info">
+                <strong>{date}</strong>
+                <span className="entry-meta">
+                  <span>
+                    {t('entry.timeRange', { start: entry.start.time, end: entry.end.time })}
+                  </span>
+                  {entry.start.date !== entry.end.date && (
+                    <span>
+                      {t('entry.overnightShort', {
+                        date: formatDate(entry.end.date, i18n.language, {
+                          day: 'numeric',
+                          month: 'short',
+                        }),
+                      })}
+                    </span>
+                  )}
+                  {entry.totalBreakMinutes > 0 && (
+                    <span>
+                      <Clock3 size={12} aria-hidden="true" />
+                      {t('entry.minutes', { count: entry.totalBreakMinutes })} ·{' '}
+                      {t('entry.breakTotal')}
+                    </span>
+                  )}
                 </span>
-                {entry.start.date !== entry.end.date && (
-                  <span>
-                    {t('entry.overnightShort', {
-                      date: formatDate(entry.end.date, i18n.language, {
-                        day: 'numeric',
-                        month: 'short',
-                      }),
-                    })}
+                {note && (
+                  <span className="note-preview">
+                    {note.text.split(/\r?\n/u).find((line) => line.trim())}
                   </span>
                 )}
-                {entry.totalBreakMinutes > 0 && (
-                  <span>
-                    <Clock3 size={12} aria-hidden="true" />
-                    {t('entry.minutes', { count: entry.totalBreakMinutes })} ·{' '}
-                    {t('entry.breakTotal')}
-                  </span>
-                )}
-              </div>
-              {note && (
-                <p className="note-preview">
-                  {note.text.split(/\r?\n/u).find((line) => line.trim())}
-                </p>
-              )}
-            </div>
-            <div className="entry-total">
-              {formatDuration(entry.roundedWorkMinutes, format, i18n.language)}
-            </div>
+              </span>
+              <span className="entry-total">
+                {formatDuration(entry.roundedWorkMinutes, format, i18n.language)}
+              </span>
+            </button>
             <button
               className="icon-button"
               type="button"

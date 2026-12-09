@@ -1,7 +1,8 @@
-import { addDays, dayOffset, nowInZone } from '../domain/calendar';
+import { addDays, dayOffset, nowInZone, validDate, validTime } from '../domain/calendar';
 import { calculateShift, type CalculationError } from '../domain/calculation';
 import {
   PERSONAL,
+  type LocalTime,
   type CalculationRule,
   type Context,
   type ContextPreferences,
@@ -14,7 +15,7 @@ import {
 import type { EntryRepository, PreferencesRepository } from '../repositories/contracts';
 
 export class EntryValidationError extends Error {
-  constructor(readonly reason: CalculationError) {
+  constructor(readonly reason: CalculationError | 'legacyRecalculation') {
     super(reason);
   }
 }
@@ -41,7 +42,6 @@ export function draftForRecord({ entry, breaks, note }: EntryRecord): EntryDraft
       name: item.name ?? '',
       start: item.start,
       durationMinutes: item.durationMinutes,
-      isPaid: item.isPaid,
     })),
     note: note?.text ?? '',
   };
@@ -54,15 +54,86 @@ function remember(draft: EntryDraft): ContextPreferences {
     startOccurrence: draft.start.occurrence,
     endOccurrence: draft.end.occurrence,
     endDayOffset: dayOffset(draft.start.date, draft.end.date),
-    breaks: draft.breaks.map((item) => ({
-      name: item.name,
-      startTime: item.start?.time,
-      startOccurrence: item.start?.occurrence,
-      startDayOffset: item.start ? dayOffset(draft.start.date, item.start.date) : undefined,
-      durationMinutes: item.durationMinutes,
-      isPaid: item.isPaid,
-    })),
+    breaks: draft.breaks.map((item) => {
+      const start =
+        item.start && validDate(item.start.date) && validTime(item.start.time)
+          ? item.start
+          : undefined;
+      return {
+        name: item.name,
+        startTime: start?.time,
+        startOccurrence: start?.occurrence,
+        startDayOffset: start ? dayOffset(draft.start.date, start.date) : undefined,
+        durationMinutes: item.durationMinutes,
+      };
+    }),
   };
+}
+
+function sameLocalTime(left?: LocalTime, right?: LocalTime) {
+  return (
+    left?.date === right?.date &&
+    left?.time === right?.time &&
+    (left?.occurrence ?? 'earlier') === (right?.occurrence ?? 'earlier')
+  );
+}
+
+function sameCalculationInputs(draft: EntryDraft, previous: EntryRecord) {
+  const { entry, breaks } = previous;
+  if (
+    draft.timezone !== entry.timezone ||
+    !sameLocalTime(draft.start, entry.start) ||
+    !sameLocalTime(draft.end, entry.end)
+  )
+    return false;
+  const active = draft.breaks.filter((item) => item.durationMinutes !== 0);
+  if (active.length !== breaks.length) return false;
+  const oldBreaks = new Map(breaks.map((item) => [item.id, item]));
+  return active.every((item) => {
+    const old = oldBreaks.get(item.id);
+    return old?.durationMinutes === item.durationMinutes && sameLocalTime(item.start, old.start);
+  });
+}
+
+export function previewEntry(draft: EntryDraft, rule: CalculationRule, previous?: EntryRecord) {
+  if (previous && sameCalculationInputs(draft, previous)) {
+    const { entry, breaks } = previous;
+    const {
+      shiftDurationMinutes,
+      totalBreakMinutes,
+      actualWorkMinutes,
+      roundedWorkMinutes,
+      roundingDifferenceMinutes,
+      startDateTime,
+      endDateTime,
+      calculationVersion,
+    } = entry;
+    const breakStartTimes = new Map(
+      breaks.flatMap((item) =>
+        item.startDateTime ? [[item.id, item.startDateTime] as const] : [],
+      ),
+    );
+    return {
+      ok: true as const,
+      value: {
+        calculation: {
+          shiftDurationMinutes,
+          totalBreakMinutes,
+          actualWorkMinutes,
+          roundedWorkMinutes,
+          roundingDifferenceMinutes,
+        },
+        startDateTime,
+        endDateTime,
+        breakStartTimes,
+        calculationVersion,
+      },
+    };
+  }
+  const result = calculateShift(draft, previous?.entry.calculationRuleSnapshot ?? rule);
+  return result.ok
+    ? { ok: true as const, value: { ...result.value, calculationVersion: 2 as const } }
+    : result;
 }
 
 export function createWorkEntryService(
@@ -100,7 +171,6 @@ export function createWorkEntryService(
           defaults?.breaks.map((item) => ({
             id: crypto.randomUUID(),
             name: item.name,
-            isPaid: item.isPaid,
             durationMinutes: item.durationMinutes,
             start: item.startTime
               ? {
@@ -113,16 +183,31 @@ export function createWorkEntryService(
         note: '',
       };
     },
-    async save(draft: EntryDraft, rule: CalculationRule, previous?: EntryRecord) {
+    async save(
+      draft: EntryDraft,
+      rule: CalculationRule,
+      previous?: EntryRecord,
+      allowRecalculation = false,
+    ) {
       const appliedRule = previous?.entry.calculationRuleSnapshot ?? rule;
-      const result = calculateShift(draft, appliedRule);
+      const result = previewEntry(draft, appliedRule, previous);
       if (!result.ok) throw new EntryValidationError(result.error);
+      if (
+        previous?.entry.calculationVersion === 1 &&
+        result.value.calculationVersion === 2 &&
+        !allowRecalculation
+      ) {
+        throw new EntryValidationError('legacyRecalculation');
+      }
       const now = new Date().toISOString();
       const oldBreaks = new Map(previous?.breaks.map((item) => [item.id, item]));
-      const { calculation, startDateTime, endDateTime, breakStartTimes } = result.value;
+      const { calculation, startDateTime, endDateTime, breakStartTimes, calculationVersion } =
+        result.value;
       const record: EntryRecord = {
         entry: {
           ...stamp(draft.id, now, previous?.entry),
+          schemaVersion: 2,
+          calculationVersion,
           ...calculation,
           context: draft.context,
           userId: previous?.entry.userId,
@@ -140,12 +225,12 @@ export function createWorkEntryService(
           .filter((item) => item.durationMinutes > 0)
           .map((item, sortOrder) => ({
             ...stamp(item.id, now, oldBreaks.get(item.id)),
+            schemaVersion: 2,
             entryId: draft.id,
             name: item.name.trim() || undefined,
             start: item.start,
             startDateTime: breakStartTimes.get(item.id),
             durationMinutes: item.durationMinutes,
-            isPaid: item.isPaid,
             sortOrder,
           })),
         note: draft.note.trim()

@@ -1,4 +1,4 @@
-import { openDB, type DBSchema } from 'idb';
+import { openDB, type DBSchema, type IDBPTransaction, type StoreNames } from 'idb';
 import type { DateRange } from '../domain/calendar';
 import {
   contextKey,
@@ -27,6 +27,34 @@ interface WorkTimerDb extends DBSchema {
   contextPreferences: { key: string; value: ContextPreferences };
 }
 
+async function migrateV1(
+  transaction: IDBPTransaction<WorkTimerDb, ArrayLike<StoreNames<WorkTimerDb>>, 'versionchange'>,
+) {
+  // Preserve saved minute totals and raw intervals. Only remove obsolete classifications.
+  for await (const cursor of transaction.objectStore('entries').iterate()) {
+    const entry = { ...cursor.value, schemaVersion: 2, calculationVersion: 1 } as StoredEntry &
+      Partial<Record<'paidBreakMinutes' | 'unpaidBreakMinutes' | 'creditedWorkMinutes', number>>;
+    delete entry.paidBreakMinutes;
+    delete entry.unpaidBreakMinutes;
+    delete entry.creditedWorkMinutes;
+    await cursor.update(entry);
+  }
+  for await (const cursor of transaction.objectStore('breaks').iterate()) {
+    const item = { ...cursor.value, schemaVersion: 2 } as WorkBreak & { isPaid?: boolean };
+    delete item.isPaid;
+    await cursor.update(item);
+  }
+  for await (const cursor of transaction.objectStore('contextPreferences').iterate()) {
+    const defaults = cursor.value;
+    const breaks = defaults.breaks.map((template) => {
+      const item: typeof template & { isPaid?: boolean } = { ...template };
+      delete item.isPaid;
+      return item;
+    });
+    await cursor.update({ ...defaults, breaks });
+  }
+}
+
 function initialPreferences(): UserPreferences {
   return {
     language: navigator.languages?.[0]?.toLowerCase().split('-')[0] === 'ru' ? 'ru' : 'en',
@@ -45,8 +73,18 @@ export function createLocalRepositories(
   entries: EntryRepository;
   preferences: PreferencesRepository;
 } {
-  const database = openDB<WorkTimerDb>(databaseName, 1, {
-    upgrade(db) {
+  const database = openDB<WorkTimerDb>(databaseName, 2, {
+    upgrade(db, oldVersion, _newVersion, transaction) {
+      if (oldVersion === 1) {
+        void migrateV1(transaction).catch(() => {
+          try {
+            transaction.abort();
+          } catch {
+            /* IndexedDB already aborted the migration. */
+          }
+        });
+        return;
+      }
       db.createObjectStore('entries', { keyPath: 'id' }).createIndex('byContextDate', [
         'contextKey',
         'workDate',

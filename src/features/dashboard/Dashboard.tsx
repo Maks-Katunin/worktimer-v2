@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, ClipboardList, Plus } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, ClipboardList, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   addDays,
@@ -73,12 +73,14 @@ export function Dashboard({
   revision,
   onAdd,
   onEdit,
+  onView,
 }: {
   preferences: UserPreferences;
   today: string;
   revision: number;
   onAdd?: () => void;
   onEdit: (id: string) => void;
+  onView: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [period, setPeriod] = useState<HomePeriod>('week');
@@ -150,6 +152,7 @@ export function Dashboard({
                 records={recent.result.records}
                 format={preferences.durationFormat}
                 onEdit={onEdit}
+                onView={onView}
               />
             ) : (
               <div className="empty-state">
@@ -168,7 +171,12 @@ export function Dashboard({
           )}
         </section>
         <section className="panel chart-panel" aria-labelledby="chart-heading">
-          <h2 id="chart-heading">{t('home.pattern')}</h2>
+          <h2 id="chart-heading">
+            <a className="chart-link" href={`#/statistics?week=${weekRange.from}`}>
+              {t('home.pattern')}
+              <ArrowUpRight size={18} aria-hidden="true" />
+            </a>
+          </h2>
           <p className="muted chart-range">{formatRange(weekRange, i18n.language)}</p>
           {weekLoad.result?.state === 'ready' ? (
             <WeekChart

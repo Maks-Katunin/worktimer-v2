@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { phase1Fixtures, seedPhase1Database } from './phase1-fixture';
 
 async function fillShift(page: Page, start: string, end: string) {
   await page.getByLabel('Start time', { exact: true }).fill(start);
@@ -13,7 +14,19 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
   const start = page.getByLabel('Start time', { exact: true });
   await start.fill('');
   await expect(start).toHaveValue('');
-  await start.fill('07:01');
+  await expect(start).toBeFocused();
+  await expect(start).toHaveAttribute('inputmode', 'numeric');
+  await start.pressSequentially('0701');
+  await expect(start).toHaveValue('07:01');
+  const end = page.getByLabel('End time', { exact: true });
+  await end.fill('1730');
+  await expect(end).toHaveValue('17:30');
+  await end.press('End');
+  await end.press('ArrowLeft');
+  await end.press('Backspace');
+  await expect(end).toHaveValue('17:0');
+  await end.pressSequentially('3');
+  await expect(end).toHaveValue('17:30');
   await page.getByRole('button', { name: 'Start time · Next 15-minute boundary' }).click();
   await expect(start).toHaveValue('07:15');
   await page.getByRole('button', { name: 'Start time · Previous 15-minute boundary' }).click();
@@ -23,7 +36,12 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
     await page.getByRole('button', { name: 'Add break', exact: true }).click();
   }
   await page.getByRole('group', { name: 'Break 1' }).getByLabel('Label (optional)').fill('Coffee');
-  await page.getByRole('group', { name: 'Break 1' }).getByLabel('Paid break').check();
+  const breakTime = page
+    .getByRole('group', { name: 'Break 1' })
+    .getByLabel('Break start (optional)', { exact: true });
+  await breakTime.fill('1001');
+  await expect(breakTime).toHaveValue('10:01');
+  await expect(page.getByLabel('Paid break')).toHaveCount(0);
   await page.getByRole('button', { name: 'Move break 1 down' }).click();
   await expect(
     page.getByRole('group', { name: 'Break 2' }).getByLabel('Label (optional)'),
@@ -34,10 +52,16 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
     .click();
   await page.getByRole('button', { name: 'Remove break 3' }).click();
   await page.getByRole('textbox', { name: 'Note' }).fill('First line\nSecret Harvest ABC');
-  await expect(page.getByText('Calculated work time').locator('..')).toContainText('9:15');
+  await expect(page.getByText('Calculated work time').locator('..')).toContainText('9:00');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Work day saved.' })).toBeVisible();
   await page.reload();
+  await page.getByRole('button', { name: /^Shift details ·/ }).click();
+  const details = page.getByRole('dialog', { name: 'Shift details' });
+  await expect(details.getByText('Secret Harvest ABC', { exact: false })).toBeVisible();
+  await expect(details.getByText('2 · 0:30', { exact: true })).toBeVisible();
+  await expect(details.getByText('9:00', { exact: true })).toBeVisible();
+  await details.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('link', { name: 'Journal', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search notes' }).fill('harvest abc');
   await expect(page.getByText('First line', { exact: true })).toBeVisible();
@@ -49,7 +73,11 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
   await page.getByRole('button', { name: 'Previous period' }).click();
   await expect(page.getByText('No matching shifts')).toBeVisible();
   await page.getByRole('button', { name: 'Next period' }).click();
+  await page.getByRole('button', { name: /^Shift details ·/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Shift details' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: /^Edit ·/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Edit work day' })).toBeVisible();
   await page.getByRole('textbox', { name: 'Note' }).fill('Updated note');
   await fillShift(page, '08:01', '16:38');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -61,14 +89,14 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('link', { name: 'Statistics' }).click();
   await expect(page.getByRole('heading', { name: 'Period totals' })).toBeVisible();
-  await expect(page.getByRole('definition').filter({ hasText: '8:15' })).toHaveCount(2);
+  await expect(page.getByRole('definition').filter({ hasText: '8:00' })).toHaveCount(2);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Language').selectOption('ru');
   await page.getByLabel('Time display').selectOption('decimal');
   await page.getByLabel('Appearance').selectOption('dark');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Статистика', exact: true })).toBeVisible();
-  await expect(page.getByRole('definition').filter({ hasText: '8,25' })).toHaveCount(2);
+  await expect(page.getByRole('definition').filter({ hasText: '8,00' })).toHaveCount(2);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('link', { name: 'Журнал', exact: true }).click();
@@ -99,9 +127,8 @@ test('production reload and first visit to journal work offline after caching', 
   await fillShift(page, '22:03', '23:59');
   await page.getByRole('button', { name: 'End time · Next 15-minute boundary' }).click();
   await expect(page.getByLabel('End time', { exact: true })).toHaveValue('00:00');
-  expect(await page.getByLabel('End date').inputValue()).not.toBe(
-    await page.getByLabel('Work date').inputValue(),
-  );
+  await expect(page.getByText('Ends the next day')).toBeVisible();
+  await expect(page.getByLabel('End date', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Work day saved.' })).toBeVisible();
   await page.getByRole('link', { name: 'Journal', exact: true }).click();
@@ -109,26 +136,185 @@ test('production reload and first visit to journal work offline after caching', 
   await expect(page.getByText('22:03–00:00')).toBeVisible();
 });
 
-test('Russian device language and a 320-pixel viewport fit all main screens', async ({
-  browser,
+test('one date handles normal and overnight shifts, equal times and manual overrides', async ({
+  page,
 }) => {
-  const page = await browser.newPage({ locale: 'ru-RU', viewport: { width: 320, height: 720 } });
   await page.goto('./');
-  await expect(page.getByRole('heading', { name: 'Обзор работы' })).toBeVisible();
-  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= 320);
-  expect(await fits()).toBe(true);
-  await page.getByRole('button', { name: 'Добавить рабочий день' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  expect(
-    await page.getByRole('dialog').evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth),
-  ).toBe(true);
-  await page.getByRole('button', { name: 'Отмена', exact: true }).click();
-  await page.getByRole('link', { name: 'Журнал', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Период', exact: true }).selectOption('custom');
-  await expect(page.getByLabel('С', { exact: true })).toBeVisible();
-  expect(await fits()).toBe(true);
-  await page.getByRole('link', { name: 'Статистика', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Статистика', exact: true })).toBeVisible();
-  expect(await fits()).toBe(true);
-  await page.close();
+  await page.getByRole('button', { name: 'Add work day' }).click();
+  await page.getByLabel('Date', { exact: true }).fill('2026-12-09');
+  await expect(page.getByLabel('End date', { exact: true })).toHaveCount(0);
+  await fillShift(page, '0600', '1800');
+  const total = page.getByText('Calculated work time').locator('..');
+  await expect(total).toContainText('12:00');
+  for (let index = 0; index < 3; index += 1) {
+    await page.getByRole('button', { name: 'Add break', exact: true }).click();
+  }
+  await page
+    .getByRole('group', { name: 'Break 2' })
+    .getByRole('button', { name: 'Add 15 minutes' })
+    .click();
+  await expect(total).toContainText('11:00');
+
+  await fillShift(page, '2200', '0600');
+  await expect(page.getByText('Ends the next day')).toBeVisible();
+  await expect(total).toContainText('7:00');
+  await fillShift(page, '0600', '0600');
+  await expect(page.getByText('Ends the next day')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('The shift must end after it starts.');
+
+  await page.getByRole('button', { name: 'Change end date' }).click();
+  await page.getByLabel('End date', { exact: true }).fill('2026-12-10');
+  await expect(total).toContainText('23:00');
+  await page.getByRole('button', { name: 'Use automatic end date' }).click();
+  await expect(total).toContainText('—');
+  await fillShift(page, '2200', '0600');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: /^Shift details ·/ }).click();
+  await expect(page.getByRole('dialog').getByText(/December 10, 2026 · 06:00/)).toBeVisible();
 });
+
+test('weekly chart opens matching statistics and team entry points explain access', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const week = page.getByRole('region', { name: 'This week by day' });
+  const startRange = await week.locator('.chart-range').innerText();
+  const chart = await week.locator('.week-chart').boundingBox();
+  if (!chart) throw new Error('The week chart is not displayed.');
+  await page.mouse.click(chart.x + chart.width / 2, chart.y + chart.height / 2);
+  await expect(page).toHaveURL(/#\/statistics\?week=\d{4}-\d{2}-\d{2}$/);
+  await expect(page.getByRole('combobox', { name: 'Period', exact: true })).toHaveValue('week');
+  await expect(page.getByText(startRange, { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Teams', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create team' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Join team' })).toBeDisabled();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
+});
+
+test('production opens a real Phase 1 IndexedDB without changing its saved work time', async ({
+  page,
+}) => {
+  const blankRoute = '**/worktimer-v2/';
+  await page.route(blankRoute, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><title>Migration setup</title>',
+    }),
+  );
+  await page.goto('./');
+  await page.evaluate(seedPhase1Database, { name: 'worktimer-v2-local', fixtures: phase1Fixtures });
+  await page.unroute(blankRoute);
+  await page.reload();
+  await page.getByRole('link', { name: 'Journal', exact: true }).click();
+  await expect(page.getByText('Existing private note')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Shift details ·/ })).toContainText('7:45');
+  await page.getByRole('button', { name: /^Edit ·/ }).click();
+  await page.getByRole('textbox', { name: 'Note' }).fill('Note after migration');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Note after migration')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Shift details ·/ })).toContainText('7:45');
+
+  await page.getByRole('button', { name: /^Edit ·/ }).click();
+  await page.getByLabel('End time', { exact: true }).fill('1415');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Confirm recalculation');
+  await page.getByRole('checkbox', { name: /I agree to recalculate/ }).check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Shift details ·/ })).toContainText('7:30');
+});
+
+test('rotation retains the selected page, period, search and open draft', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('#/journal');
+  await page.getByRole('combobox', { name: 'Period', exact: true }).selectOption('week');
+  await page.getByRole('searchbox').fill('draft search');
+  await page.getByRole('button', { name: 'Add work day' }).click();
+  await fillShift(page, '0701', '1730');
+  await page.getByRole('textbox', { name: 'Note' }).fill('Draft survives rotation');
+  await page.setViewportSize({ width: 800, height: 360 });
+  await expect(page.getByRole('dialog', { name: 'Add work day' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Draft survives rotation');
+  await expect(page.getByLabel('Start time', { exact: true })).toHaveValue('07:01');
+  await expect(page.getByLabel('End time', { exact: true })).toHaveValue('17:30');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/#\/journal$/);
+  await expect(page.getByRole('combobox', { name: 'Period', exact: true })).toHaveValue('week');
+  await expect(page.getByRole('searchbox')).toHaveValue('draft search');
+});
+
+const viewports = [
+  [320, 568, 'bottom'],
+  [360, 800, 'bottom'],
+  [390, 844, 'bottom'],
+  [412, 915, 'bottom'],
+  [800, 360, 'left'],
+  [915, 412, 'left'],
+  [768, 1024, 'left'],
+  [1280, 800, 'left'],
+  [1920, 1080, 'left'],
+] as const;
+
+for (const [index, [width, height, position]] of viewports.entries()) {
+  test(`navigation and both themes fit ${width} × ${height}`, async ({ browser }) => {
+    const russian = index % 2 === 0;
+    const page = await browser.newPage({
+      locale: russian ? 'ru-RU' : 'en-GB',
+      viewport: { width, height },
+    });
+    const names = russian
+      ? {
+          home: 'Обзор работы',
+          journal: 'Журнал',
+          stats: 'Статистика',
+          team: 'Команды',
+          add: 'Добавить день',
+          cancel: 'Отмена',
+        }
+      : {
+          home: 'Work overview',
+          journal: 'Journal',
+          stats: 'Statistics',
+          team: 'Teams',
+          add: 'Add work day',
+          cancel: 'Cancel',
+        };
+    try {
+      await page.goto('./');
+      await expect(page.getByRole('heading', { name: names.home })).toBeVisible();
+      const card = page.locator('.overview-panel');
+      const navigation = page.getByRole('navigation');
+      const box = await navigation.boundingBox();
+      const top = await page.locator('.topbar').boundingBox();
+      if (!box || !top) throw new Error('Missing navigation layout.');
+      expect(
+        position === 'bottom' ? box.y + box.height === height : box.x + box.width <= top.x,
+      ).toBe(true);
+      expect(await navigation.getByRole('link').count()).toBe(4);
+      const pageFits = () =>
+        page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        const bg = await card.evaluate((element) => getComputedStyle(element).colorScheme);
+        expect(bg).toBe(colorScheme);
+        expect(await pageFits()).toBe(true);
+      }
+      await page.getByRole('button', { name: names.add, exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+      await page.getByRole('button', { name: names.cancel, exact: true }).click();
+      for (const name of [names.journal, names.stats, names.team]) {
+        await navigation.getByRole('link', { name, exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        expect(await pageFits()).toBe(true);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}

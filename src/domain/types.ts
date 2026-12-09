@@ -29,22 +29,21 @@ export interface Entity {
   id: string;
   createdAt: string;
   updatedAt: string;
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   revision: number;
 }
 
 export interface Calculation {
   shiftDurationMinutes: number;
   totalBreakMinutes: number;
-  paidBreakMinutes: number;
-  unpaidBreakMinutes: number;
   actualWorkMinutes: number;
-  creditedWorkMinutes: number;
   roundedWorkMinutes: number;
   roundingDifferenceMinutes: number;
 }
 
 export interface WorkEntry extends Entity, Calculation {
+  schemaVersion: 2;
+  calculationVersion: 1 | 2;
   context: Context;
   userId?: string;
   workDate: string;
@@ -60,12 +59,12 @@ export interface WorkEntry extends Entity, Calculation {
 }
 
 export interface WorkBreak extends Entity {
+  schemaVersion: 2;
   entryId: string;
   name?: string;
   start?: LocalTime;
   startDateTime?: string;
   durationMinutes: number;
-  isPaid: boolean;
   sortOrder: number;
 }
 
@@ -91,7 +90,6 @@ export interface BreakDraft {
   name: string;
   start?: LocalTime;
   durationMinutes: number;
-  isPaid: boolean;
 }
 
 export interface EntryDraft {
@@ -129,7 +127,6 @@ export interface ContextPreferences {
     startDayOffset?: number;
     startOccurrence?: Occurrence;
     durationMinutes: number;
-    isPaid: boolean;
   }[];
 }
 

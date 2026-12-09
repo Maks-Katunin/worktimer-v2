@@ -1,8 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { BarChart3, BookOpen, CalendarDays, Clock3, House, Settings2 } from 'lucide-react';
+import {
+  BarChart3,
+  BookOpen,
+  CalendarDays,
+  Clock3,
+  House,
+  Settings2,
+  UsersRound,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { formatDate, nowInZone } from '../domain/calendar';
-import type { EntryDraft, EntryRecord, UserPreferences } from '../domain/types';
+import { formatDate, nowInZone, validDate } from '../domain/calendar';
+import { PERSONAL, type EntryDraft, type EntryRecord, type UserPreferences } from '../domain/types';
+import { selectStartPage } from '../domain/startPage';
+import { Teams } from '../features/teams/Teams';
 import { Feedback } from '../components/Feedback';
 import { Dashboard } from '../features/dashboard/Dashboard';
 import { draftForRecord } from '../services/workEntries';
@@ -30,19 +40,22 @@ const EntryEditor = lazy(() =>
   })),
 );
 
-type Page = 'home' | 'journal' | 'statistics';
+const EntryDetails = lazy(() =>
+  import('../features/work-entry/EntryDetails').then(({ EntryDetails }) => ({
+    default: EntryDetails,
+  })),
+);
+
+type Page = 'home' | 'journal' | 'statistics' | 'teams';
 const navigation = [
   { page: 'home', href: '#/', icon: House, feature: 'context.personal' },
   { page: 'journal', href: '#/journal', icon: BookOpen, feature: 'journal.personal' },
   { page: 'statistics', href: '#/statistics', icon: BarChart3, feature: 'statistics.personal' },
+  { page: 'teams', href: '#/teams', icon: UsersRound, feature: 'teams.overview' },
 ] satisfies { page: Page; href: string; icon: typeof House; feature: FeatureId }[];
 const visibleNavigation = navigation.filter(({ feature }) =>
   isFeatureAvailable(feature, localFeatures),
 );
-
-function currentPage(): Page {
-  return visibleNavigation.find(({ href }) => href === window.location.hash)?.page ?? 'home';
-}
 
 function useToday(timezone: string) {
   const [today, setToday] = useState(() => nowInZone(timezone).date);
@@ -63,9 +76,15 @@ export function App() {
   const [settings, setSettings] = useState<UserPreferences>();
   const [loadFailure, setLoadFailure] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [page, setPage] = useState(currentPage);
+  const [hash, setHash] = useState(() => window.location.hash);
+  const [startPage, setStartPage] = useState<Page>('home');
+  const [path, query] = hash.split('?');
+  const page = visibleNavigation.find(({ href }) => href === path)?.page ?? startPage;
+  const week = new URLSearchParams(query).get('week');
+  const weekAnchor = page === 'statistics' && week && validDate(week) ? week : undefined;
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState<{ initial: EntryDraft; record?: EntryRecord }>();
+  const [details, setDetails] = useState<EntryRecord>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activity, setActivity] = useState<{ key: string; error?: boolean }>();
   const [editorLoading, setEditorLoading] = useState(false);
@@ -75,11 +94,14 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    preferences.getUser().then(
-      async (value) => {
+    Promise.all([preferences.getUser(), entries.list(PERSONAL, undefined, 1)]).then(
+      async ([value, recent]) => {
         if (!active) return;
         await i18n.changeLanguage(value.language);
-        if (active) setSettings(value);
+        if (active) {
+          setStartPage(selectStartPage(recent.length > 0, false));
+          setSettings(value);
+        }
       },
       () => {
         if (active) setLoadFailure(true);
@@ -90,7 +112,7 @@ export function App() {
     };
   }, [attempt, i18n]);
   useEffect(() => {
-    const onRoute = () => setPage(currentPage());
+    const onRoute = () => setHash(window.location.hash);
     window.addEventListener('hashchange', onRoute);
     return () => window.removeEventListener('hashchange', onRoute);
   }, []);
@@ -128,7 +150,7 @@ export function App() {
     return () => window.clearTimeout(timeout);
   }, [activity]);
 
-  async function openEditor(id?: string) {
+  async function openEntry(mode: 'edit' | 'view', id?: string) {
     if (!settings || openingEditor.current) return;
     openingEditor.current = true;
     setActivity(undefined);
@@ -136,8 +158,9 @@ export function App() {
     try {
       if (id) {
         const record = await entries.get(id);
-        if (record) setEditor({ record, initial: draftForRecord(record) });
-        else setActivity({ key: 'error.missing', error: true });
+        if (!record) setActivity({ key: 'error.missing', error: true });
+        else if (mode === 'view') setDetails(record);
+        else setEditor({ record, initial: draftForRecord(record) });
       } else setEditor({ initial: await workEntries.newDraft(settings.timezone) });
     } catch {
       setActivity({ key: 'error.load', error: true });
@@ -148,9 +171,10 @@ export function App() {
   }
 
   const add = isFeatureAvailable('workEntry.write', localFeatures)
-    ? () => void openEditor()
+    ? () => void openEntry('edit')
     : undefined;
-  const edit = (id: string) => void openEditor(id);
+  const edit = (id: string) => void openEntry('edit', id);
+  const view = (id: string) => void openEntry('view', id);
 
   return (
     <div className="app-shell">
@@ -173,7 +197,12 @@ export function App() {
         </a>
         <nav className="navigation" aria-label={t('nav.main')}>
           {visibleNavigation.map(({ page: item, href, icon: Icon }) => (
-            <a key={item} href={href} aria-current={page === item ? 'page' : undefined}>
+            <a
+              key={item}
+              href={href}
+              aria-current={page === item ? 'page' : undefined}
+              title={t(`nav.${item}`)}
+            >
               <Icon size={20} aria-hidden="true" />
               <span>{t(`nav.${item}`)}</span>
             </a>
@@ -214,12 +243,14 @@ export function App() {
           {settings ? (
             <Suspense fallback={<Feedback state="loading" retry={() => undefined} />}>
               <PageContent
-                key={`${page}:${settings.timezone}`}
+                key={`${page}:${settings.timezone}:${weekAnchor ?? ''}`}
                 page={page}
+                weekAnchor={weekAnchor}
                 preferences={settings}
                 revision={revision}
                 onAdd={add}
                 onEdit={edit}
+                onView={view}
               />
             </Suspense>
           ) : (
@@ -234,6 +265,13 @@ export function App() {
         </main>
       </div>
       <Suspense fallback={null}>
+        {details && settings && (
+          <EntryDetails
+            record={details}
+            format={settings.durationFormat}
+            onClose={() => setDetails(undefined)}
+          />
+        )}
         {editor && settings && (
           <EntryEditor
             initial={editor.initial}
@@ -283,20 +321,25 @@ function TopDate({ timezone }: { timezone: string }) {
 
 function PageContent({
   page,
+  weekAnchor,
   preferences,
   revision,
   onAdd,
   onEdit,
+  onView,
 }: {
   page: Page;
+  weekAnchor?: string;
   preferences: UserPreferences;
   revision: number;
   onAdd?: () => void;
   onEdit: (id: string) => void;
+  onView: (id: string) => void;
 }) {
   const today = useToday(preferences.timezone);
-  const props = { preferences, today, revision, onAdd, onEdit };
+  const props = { preferences, today, revision, onAdd, onEdit, onView };
   if (page === 'journal') return <Journal {...props} />;
-  if (page === 'statistics') return <StatisticsPage {...props} />;
+  if (page === 'statistics') return <StatisticsPage {...props} weekAnchor={weekAnchor} />;
+  if (page === 'teams') return <Teams />;
   return <Dashboard {...props} />;
 }
