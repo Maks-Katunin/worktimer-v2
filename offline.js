@@ -1,8 +1,8 @@
 
-const version = "worktimer-v2-shell-9c02e29b8377d6a6";
+const version = "worktimer-v2-shell-a06779834a79b2d3";
 const prefix = "worktimer-v2-shell-";
 const scope = new URL(self.registration.scope);
-const urls = ["assets/Dialog-BmGFS6xK.js","assets/EntryDetails-CzyRxjwE.js","assets/EntryEditor-CwmSZ6QC.js","assets/Journal-CZY0wya3.js","assets/Pagination-Cjl03BMm.js","assets/Settings-D-04BSb7.js","assets/StatisticsPage-AbEO9nBy.js","assets/index-DaZPbuOS.js","assets/index-a15XhoyM.css","assets/inter-cyrillic-wght-normal-DqGufNeO.woff2","assets/inter-latin-wght-normal-Dx4kXJAl.woff2","assets/x-DsR7E4M-.js","index.html","licenses/inter-OFL.txt","favicon.svg"].map(path => new URL(path, scope).href);
+const urls = ["assets/Dialog-Cw0Pq-P_.js","assets/EntryDetails-C992Tj5G.js","assets/EntryEditor-79CwKVYh.js","assets/Journal-DpzfTugP.js","assets/Pagination-CAb0JPnx.js","assets/Settings-B6zQ53i7.js","assets/StatisticsPage-BhH8nusB.js","assets/index-0IfkKdxP.css","assets/index-DyvpdSaa.js","assets/inter-cyrillic-wght-normal-DqGufNeO.woff2","assets/inter-latin-wght-normal-Dx4kXJAl.woff2","assets/x-ChFuzm2U.js","index.html","licenses/inter-OFL.txt","favicon.svg"].map(path => new URL(path, scope).href);
 const assets = new Set(urls);
 const index = new URL('index.html', scope).href;
 
