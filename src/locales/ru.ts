@@ -127,7 +127,6 @@ export default {
     duration: 'Продолжительность',
     lessBreak: 'Убавить 15 минут',
     moreBreak: 'Прибавить 15 минут',
-    minutes: '{{count}} мин',
     breakTotal: 'перерывы',
     note: 'Заметка',
     optional: 'Необязательно',

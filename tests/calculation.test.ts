@@ -198,10 +198,26 @@ describe('calendar and time display', () => {
       });
     else expect(result).toEqual({ ok: false, error: 'invalidOrder' });
   });
-  it('formats minutes without modifying them', () => {
-    expect(formatDuration(555, 'hoursMinutes', 'en')).toBe('9:15');
-    expect(formatDuration(555, 'decimal', 'en')).toBe('9.25');
-    expect(formatDuration(555, 'decimal', 'ru')).toBe('9,25');
+  it.each([
+    [660, '11,00'],
+    [667, '11,00'],
+    [668, '11,25'],
+    [682, '11,25'],
+    [683, '11,50'],
+    [697, '11,50'],
+    [698, '11,75'],
+    [712, '11,75'],
+    [713, '12,00'],
+    [-8, '−0,25'],
+    [-7, '0,00'],
+  ])('displays %i minutes to the nearest quarter hour in Russian', (minutes, expected) => {
+    expect(formatDuration(minutes, 'decimal', 'ru')).toBe(expected);
+  });
+  it('uses the selected decimal separator and keeps exact minutes in hours and minutes', () => {
+    expect(formatDuration(668, 'decimal', 'en')).toBe('11.25');
+    expect(formatDuration(668, 'hoursMinutes', 'en')).toBe('11:08');
+    expect(formatDuration(667, 'hoursMinutes', 'ru')).toBe('11:07');
+    expect(formatDuration(-7, 'hoursMinutes', 'ru')).toBe('−0:07');
   });
   it('supports locale-independent date bounds, week starts, leap dates, and custom navigation', () => {
     const custom = { from: '2024-02-28', to: '2024-03-01' };

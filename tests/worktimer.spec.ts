@@ -85,7 +85,9 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
   await page.getByRole('button', { name: 'Add work day' }).click();
   await expect(page.getByLabel('Start time', { exact: true })).toHaveValue('07:01');
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('');
-  await expect(page.getByRole('group', { name: 'Break 3' }).getByText('0 min')).toBeVisible();
+  await expect(
+    page.getByRole('group', { name: 'Break 3' }).getByText('0:00', { exact: true }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('link', { name: 'Statistics' }).click();
   await expect(page.getByRole('heading', { name: 'Period totals' })).toBeVisible();
@@ -107,6 +109,69 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
     .getByRole('button', { name: 'Удалить', exact: true })
     .click();
   await expect(page.getByText('Смены не найдены')).toBeVisible();
+});
+
+test('duration displays use localized quarter hours after aggregating exact minutes', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'));
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Round work time').selectOption('none');
+  await page.getByLabel('Time display').selectOption('decimal');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const add = page.getByRole('button', { name: 'Add work day' });
+  await add.click();
+  await fillShift(page, '0701', '0723');
+  await page.getByRole('button', { name: 'Add break', exact: true }).click();
+  const breakCard = page.getByRole('group', { name: 'Break 1' });
+  await expect(breakCard.getByText('0.25', { exact: true })).toBeVisible();
+  const breakStart = breakCard.getByLabel('Break start (optional)', { exact: true });
+  await breakStart.fill('0703');
+  await expect(breakStart).toHaveValue('07:03');
+  await expect(page.getByText('Calculated work time').locator('..')).toContainText('0.00');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await add.click();
+  await fillShift(page, '0801', '0808');
+  await page.getByRole('button', { name: 'Remove break 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(
+    page.locator('.overview-panel').getByRole('definition').filter({ hasText: '0.25' }),
+  ).toHaveCount(2);
+  await expect(page.locator('.week-chart li[title="0.25"]')).toHaveCount(1);
+
+  await page.getByRole('link', { name: 'Journal', exact: true }).click();
+  await expect(
+    page.locator('.journal-summary').getByRole('definition').filter({ hasText: '0.25' }),
+  ).toHaveCount(2);
+  await expect(page.locator('.entry-total', { hasText: '0.00' })).toHaveCount(2);
+  const firstShift = page.getByRole('button', { name: /^Shift details ·.* · 07:01$/ });
+  await expect(firstShift.getByText('0.25 · breaks', { exact: true })).toBeVisible();
+  await expect(firstShift.getByText('07:01–07:23', { exact: true })).toBeVisible();
+  await firstShift.click();
+  const details = page.getByRole('dialog', { name: 'Shift details' });
+  await expect(details.getByText('07:01', { exact: true })).toBeVisible();
+  await expect(details.getByText('07:23', { exact: true })).toBeVisible();
+  await expect(details.getByText('Break 1 · 07:03', { exact: true })).toBeVisible();
+  await expect(details.locator('.details-total dd')).toHaveText('0.00');
+  await details.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('link', { name: 'Statistics', exact: true }).click();
+  await expect(page.locator('.daily-chart strong')).toHaveText('0.25');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Language').selectOption('ru');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.daily-chart strong')).toHaveText('0,25');
+
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+  await page.getByLabel('Отображение времени').selectOption('hoursMinutes');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.locator('.daily-chart strong')).toHaveText('0:14');
+  await page.reload();
+  await page.getByRole('link', { name: 'Журнал', exact: true }).click();
+  await expect(page.locator('.entry-total', { hasText: '0:07' })).toHaveCount(2);
 });
 
 test('production reload and first visit to journal work offline after caching', async ({

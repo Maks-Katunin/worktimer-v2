@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Minus, Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { BreakDraft } from '../../domain/types';
+import { formatDuration } from '../../domain/calendar';
+import type { BreakDraft, DurationFormat } from '../../domain/types';
 import { TimeField } from './TimeField';
 
 export function BreakEditor({
@@ -9,6 +10,7 @@ export function BreakEditor({
   count,
   workDate,
   timezone,
+  format,
   onChange,
   move,
   remove,
@@ -18,11 +20,12 @@ export function BreakEditor({
   count: number;
   workDate: string;
   timezone: string;
+  format: DurationFormat;
   onChange: (item: BreakDraft) => void;
   move: (direction: -1 | 1) => void;
   remove: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const number = index + 1;
   const start = item.start ?? { date: workDate, time: '' };
   return (
@@ -79,7 +82,7 @@ export function BreakEditor({
               <Minus size={16} />
             </button>
             <output aria-label={t('entry.duration')}>
-              {t('entry.minutes', { count: item.durationMinutes })}
+              {formatDuration(item.durationMinutes, format, i18n.language)}
             </output>
             <button
               type="button"

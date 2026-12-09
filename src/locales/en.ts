@@ -123,7 +123,6 @@ export default {
     duration: 'Duration',
     lessBreak: 'Subtract 15 minutes',
     moreBreak: 'Add 15 minutes',
-    minutes: '{{count}} min',
     breakTotal: 'breaks',
     note: 'Note',
     optional: 'Optional',

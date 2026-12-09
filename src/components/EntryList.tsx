@@ -53,7 +53,7 @@ export function EntryList({
                   {entry.totalBreakMinutes > 0 && (
                     <span>
                       <Clock3 size={12} aria-hidden="true" />
-                      {t('entry.minutes', { count: entry.totalBreakMinutes })} ·{' '}
+                      {formatDuration(entry.totalBreakMinutes, format, i18n.language)} ·{' '}
                       {t('entry.breakTotal')}
                     </span>
                   )}

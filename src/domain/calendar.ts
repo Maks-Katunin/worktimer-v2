@@ -160,10 +160,11 @@ export function formatDuration(minutes: number, format: DurationFormat, locale: 
   const sign = minutes < 0 ? '−' : '';
   const value = Math.abs(minutes);
   if (format === 'decimal') {
+    const quarterHours = Math.round(value / 15);
     return (
-      sign +
+      (quarterHours === 0 ? '' : sign) +
       new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
-        value / 60,
+        quarterHours / 4,
       )
     );
   }

@@ -336,6 +336,7 @@ export function EntryEditor({
                   count={draft.breaks.length}
                   workDate={draft.start.date}
                   timezone={draft.timezone}
+                  format={preferences.durationFormat}
                   onChange={(updated) =>
                     updateBreaks((items) =>
                       items.map((value) => (value.id === item.id ? updated : value)),
