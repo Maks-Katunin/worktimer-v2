@@ -14,10 +14,16 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:emulator": "VITE_WORKTIMER_AUTH_EMULATOR_URL=http://127.0.0.1:9099 vite build --outDir dist-auth",
+    "emulator:auth": "firebase emulators:start --only auth --project demo-worktimer-v2",
+    "test:auth:browser": "playwright test --config playwright.auth.config.ts",
+    "test:auth": "firebase emulators:exec --only auth --project demo-worktimer-v2 \"npm run test:auth:browser\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-worktimer-v2 \"vitest run --config vitest.rules.config.ts\""
   },
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",
+    "firebase": "^12.19.0",
     "i18next": "^27.2.11",
     "idb": "^8.0.4",
     "lucide-react": "^1.89.0",
@@ -27,6 +33,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@fontsource-variable/inter": "^5.3.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
@@ -37,6 +44,7 @@
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "^6.2.9",
+    "firebase-tools": "^15.38.1",
     "globals": "^17.15.0",
     "prettier": "^3.10.2",
     "tailwindcss": "^4.3.5",

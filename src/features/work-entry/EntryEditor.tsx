@@ -19,7 +19,7 @@ import type {
 import { Dialog } from '../../components/Dialog';
 import { RevisionConflict } from '../../repositories/contracts';
 import { EntryValidationError, previewEntry } from '../../services/workEntries';
-import { workEntries } from '../../app/dependencies';
+import { useWorkspace } from '../../app/dependencies';
 import { BreakEditor } from './BreakEditor';
 import { TimeField } from './TimeField';
 
@@ -53,6 +53,7 @@ export function EntryEditor({
   onSaved: (kind: 'saved' | 'deleted') => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { workEntries } = useWorkspace();
   const [draft, setDraft] = useState(initial);
   const [manualEndDate, setManualEndDate] = useState(
     () => initial.end.date !== inferEndDate(initial.start, initial.end.time),

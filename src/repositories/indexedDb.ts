@@ -11,6 +11,10 @@ import {
   type WorkEntry,
 } from '../domain/types';
 import { RevisionConflict, type EntryRepository, type PreferencesRepository } from './contracts';
+import { accountPreferences, pendingOperation, type PendingOperation } from './outbox';
+
+const guestDatabaseName = 'worktimer-v2-local';
+const entryWriteStores = ['entries', 'breaks', 'notes', 'contextPreferences'] as const;
 
 interface StoredEntry extends WorkEntry {
   contextKey: string;
@@ -25,6 +29,7 @@ interface WorkTimerDb extends DBSchema {
   notes: { key: string; value: Note; indexes: { byEntry: string } };
   userPreferences: { key: string; value: UserPreferences };
   contextPreferences: { key: string; value: ContextPreferences };
+  outbox: { key: number; value: PendingOperation };
 }
 
 async function migrateV1(
@@ -67,14 +72,19 @@ function initialPreferences(): UserPreferences {
 }
 
 export function createLocalRepositories(
-  databaseName = 'worktimer-v2-local',
+  databaseName = guestDatabaseName,
   getInitial = initialPreferences,
+  accountUid?: string,
 ): {
   entries: EntryRepository;
   preferences: PreferencesRepository;
+  listPending: () => Promise<PendingOperation[]>;
+  countPending: () => Promise<number>;
 } {
-  const database = openDB<WorkTimerDb>(databaseName, 2, {
+  const database = openDB<WorkTimerDb>(databaseName, accountUid ? 3 : 2, {
     upgrade(db, oldVersion, _newVersion, transaction) {
+      if (accountUid && oldVersion < 3)
+        db.createObjectStore('outbox', { keyPath: 'sequence', autoIncrement: true });
       if (oldVersion === 1) {
         void migrateV1(transaction).catch(() => {
           try {
@@ -85,6 +95,7 @@ export function createLocalRepositories(
         });
         return;
       }
+      if (oldVersion !== 0) return;
       db.createObjectStore('entries', { keyPath: 'id' }).createIndex('byContextDate', [
         'contextKey',
         'workDate',
@@ -103,6 +114,12 @@ export function createLocalRepositories(
   });
 
   return {
+    async listPending() {
+      return accountUid ? (await database).getAll('outbox') : [];
+    },
+    async countPending() {
+      return accountUid ? (await database).count('outbox') : 0;
+    },
     entries: {
       async list(context, range?: DateRange, limit?: number) {
         const tx = (await database).transaction(['entries', 'notes']);
@@ -147,12 +164,13 @@ export function createLocalRepositories(
       },
       async save(record, expectedRevision, defaults) {
         const tx = (await database).transaction(
-          ['entries', 'breaks', 'notes', 'contextPreferences'],
+          accountUid ? [...entryWriteStores, 'outbox'] : entryWriteStores,
           'readwrite',
         );
         try {
           const entries = tx.objectStore('entries');
-          const { entry, breaks, note } = record;
+          const { breaks, note } = record;
+          const entry = accountUid ? { ...record.entry, userId: accountUid } : record.entry;
           const previous = await entries.get(entry.id);
           if (previous && expectedRevision === 0) {
             await tx.done;
@@ -182,6 +200,17 @@ export function createLocalRepositories(
               tx.objectStore('contextPreferences').put(defaults, contextKey(entry.context)),
             );
           }
+          if (accountUid) {
+            writes.push(
+              tx.objectStore('outbox').add(
+                pendingOperation(accountUid, {
+                  kind: 'entry.save',
+                  record: { entry, breaks, note },
+                  expectedRevision,
+                }),
+              ),
+            );
+          }
           await Promise.all([...writes, tx.done]);
           return true;
         } catch (error) {
@@ -195,8 +224,12 @@ export function createLocalRepositories(
         }
       },
       async archive(id, expectedRevision, archivedAt) {
-        const tx = (await database).transaction('entries', 'readwrite');
-        const entry = await tx.store.get(id);
+        const tx = (await database).transaction(
+          accountUid ? ['entries', 'outbox'] : ['entries'],
+          'readwrite',
+        );
+        const store = tx.objectStore('entries');
+        const entry = await store.get(id);
         if (entry?.archivedAt) {
           await tx.done;
           return;
@@ -205,15 +238,22 @@ export function createLocalRepositories(
           await tx.done;
           throw new RevisionConflict();
         }
-        await Promise.all([
-          tx.store.put({
-            ...entry,
-            archivedAt,
-            updatedAt: archivedAt,
-            revision: entry.revision + 1,
-          }),
-          tx.done,
-        ]);
+        const writes: Promise<unknown>[] = [
+          store.put({ ...entry, archivedAt, updatedAt: archivedAt, revision: entry.revision + 1 }),
+        ];
+        if (accountUid) {
+          writes.push(
+            tx.objectStore('outbox').add(
+              pendingOperation(accountUid, {
+                kind: 'entry.archive',
+                entryId: id,
+                expectedRevision,
+                archivedAt,
+              }),
+            ),
+          );
+        }
+        await Promise.all([...writes, tx.done]);
       },
     },
     preferences: {
@@ -226,10 +266,28 @@ export function createLocalRepositories(
         return result;
       },
       async updateUser(update) {
-        const tx = (await database).transaction('userPreferences', 'readwrite');
-        const current = await tx.store.get('local');
-        const updated = update(current ?? getInitial());
-        await Promise.all([tx.store.put(updated, 'local'), tx.done]);
+        const tx = (await database).transaction(
+          accountUid ? ['userPreferences', 'outbox'] : ['userPreferences'],
+          'readwrite',
+        );
+        const store = tx.objectStore('userPreferences');
+        const current = (await store.get('local')) ?? getInitial();
+        const updated = update(current);
+        const writes: Promise<unknown>[] = [store.put(updated, 'local')];
+        if (accountUid) {
+          const value = accountPreferences(updated);
+          if (JSON.stringify(value) !== JSON.stringify(accountPreferences(current))) {
+            writes.push(
+              tx.objectStore('outbox').add(
+                pendingOperation(accountUid, {
+                  kind: 'preferences.update',
+                  value,
+                }),
+              ),
+            );
+          }
+        }
+        await Promise.all([...writes, tx.done]);
         return updated;
       },
       async getContext(context) {
@@ -237,4 +295,9 @@ export function createLocalRepositories(
       },
     },
   };
+}
+
+export function createAccountRepositories(uid: string, getInitial = initialPreferences) {
+  if (!uid) throw new Error('A UID is required for an account repository.');
+  return createLocalRepositories(`worktimer-v2-account:${uid}`, getInitial, uid);
 }

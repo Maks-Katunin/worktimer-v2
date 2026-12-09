@@ -164,3 +164,11 @@ dist/
 !.env.example
 playwright-report/
 test-results/
+
+# Local emulator and browser test output
+dist-auth/
+test-results-auth/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+firebase-export-*/

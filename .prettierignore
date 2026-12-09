@@ -3,4 +3,6 @@ coverage
 package-lock.json
 playwright-report
 test-results
+test-results-auth
 docs/PRODUCT_SPEC.md
+dist-auth

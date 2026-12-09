@@ -1486,3 +1486,25 @@ textarea {
     bottom: 12px;
   }
 }
+
+.auth-body,
+.auth-fields {
+  display: grid;
+  gap: 12px;
+}
+.auth-fields label {
+  display: grid;
+  gap: 4px;
+}
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.auth-actions [aria-pressed='true'] {
+  background: var(--green-soft);
+}
+.account-email {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}

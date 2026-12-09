@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../../components/Dialog';
 import type { CalculationRule, UserPreferences } from '../../domain/types';
-import { preferences } from '../../app/dependencies';
+import { useWorkspace } from '../../app/dependencies';
 import { changePreferences } from '../../services/workEntries';
 import { formatDuration } from '../../domain/calendar';
 
@@ -18,6 +18,7 @@ export function Settings({
   onSaved: (settings: UserPreferences) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const { preferences } = useWorkspace();
   const { rule, ...values } = current;
   const [draft, setDraft] = useState<SettingsDraft>({ ...values, rounding: rule.mode });
   const [busy, setBusy] = useState(false);

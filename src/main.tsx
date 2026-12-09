@@ -1,12 +1,32 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/app.css';
-import './locales/i18n';
+import i18n from './locales/i18n';
 import { App } from './app/App';
+
+const EmulatorWorkspace = import.meta.env.VITE_WORKTIMER_AUTH_EMULATOR_URL
+  ? lazy(() =>
+      import('./features/auth/EmulatorWorkspace').then(({ EmulatorWorkspace }) => ({
+        default: EmulatorWorkspace,
+      })),
+    )
+  : undefined;
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    {EmulatorWorkspace ? (
+      <Suspense
+        fallback={
+          <div role="status" className="main-content">
+            {i18n.t('status.loading')}
+          </div>
+        }
+      >
+        <EmulatorWorkspace />
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </StrictMode>,
 );
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PERSONAL, type JournalRecord } from '../domain/types';
 import type { DateRange } from '../domain/calendar';
-import { entries } from './dependencies';
+import { useWorkspace } from './dependencies';
 
 type Load =
   { key: string; state: 'ready'; records: JournalRecord[] } | { key: string; state: 'error' };
@@ -12,6 +12,7 @@ export function useRecords(
   enabled = true,
   limit?: number,
 ) {
+  const { entries } = useWorkspace();
   const [result, setResult] = useState<Load>();
   const [retryCount, setRetryCount] = useState(0);
   const from = range?.from;
@@ -31,7 +32,7 @@ export function useRecords(
     return () => {
       active = false;
     };
-  }, [key, from, to, enabled, limit]);
+  }, [entries, key, from, to, enabled, limit]);
   const retry = () => setRetryCount((count) => count + 1);
   return { result: enabled && result?.key === key ? result : undefined, retry };
 }

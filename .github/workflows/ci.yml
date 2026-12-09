@@ -24,6 +24,12 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm run test:auth
+      - run: npm run test:rules
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -32,5 +38,7 @@ jobs:
         if: failure()
         with:
           name: playwright-results
-          path: test-results/
+          path: |
+            test-results/
+            test-results-auth/
           if-no-files-found: ignore

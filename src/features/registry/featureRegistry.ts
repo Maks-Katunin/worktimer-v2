@@ -12,12 +12,12 @@ export const featureRegistry = {
   'workEntry.write': { phase: 1, state: 'enabled', modules: ['local'], permissions: [] },
   'journal.personal': { phase: 1, state: 'enabled', modules: ['local'], permissions: [] },
   'statistics.personal': { phase: 1, state: 'enabled', modules: ['local'], permissions: [] },
-  'account.signIn': { phase: 2, state: 'planned', modules: ['auth'], permissions: [] },
+  'account.signIn': { phase: 2, state: 'enabled', modules: ['auth'], permissions: [] },
   'cloud.sync': {
     phase: 2,
     state: 'planned',
     modules: ['auth', 'cloud'],
-    permissions: ['account.active'],
+    permissions: ['account.active', 'account.emailVerified'],
   },
   'context.selector': {
     phase: 3,

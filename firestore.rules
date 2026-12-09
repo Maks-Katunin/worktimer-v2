@@ -1,0 +1,31 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+
+    // Phase 2.1 establishes the read boundary. Add validated write rules with sync.
+    match /users/{uid} {
+      allow get: if verifiedOwner(uid);
+
+      match /entries/{entryId} {
+        allow read: if verifiedOwner(uid);
+
+        match /breaks/{breakId} {
+          allow read: if verifiedOwner(uid);
+        }
+      }
+
+      match /notes/{entryId} {
+        allow read: if verifiedOwner(uid);
+      }
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

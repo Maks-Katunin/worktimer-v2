@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -21,7 +21,8 @@ import {
   localFeatures,
   type FeatureId,
 } from '../features/registry/featureRegistry';
-import { entries, preferences, workEntries } from './dependencies';
+import { createWorkspace, useWorkspace, WorkspaceContext } from './dependencies';
+import type { Account, Authentication } from '../services/auth/session';
 
 const Journal = lazy(() =>
   import('../features/journal/Journal').then(({ Journal }) => ({ default: Journal })),
@@ -45,6 +46,17 @@ const EntryDetails = lazy(() =>
     default: EntryDetails,
   })),
 );
+
+const AuthDialog = lazy(() =>
+  import('../features/auth/AuthDialog').then(({ AuthDialog }) => ({ default: AuthDialog })),
+);
+const AccountDialog = lazy(() =>
+  import('../features/auth/AccountDialog').then(({ AccountDialog }) => ({
+    default: AccountDialog,
+  })),
+);
+
+type AccountProps = { auth?: Authentication; account?: Account; authUnavailable?: string };
 
 type Page = 'home' | 'journal' | 'statistics' | 'teams';
 const navigation = [
@@ -71,8 +83,20 @@ function useToday(timezone: string) {
   return today;
 }
 
-export function App() {
+export function App(props: AccountProps) {
+  const uid = props.account?.uid;
+  const workspace = useMemo(() => createWorkspace(uid), [uid]);
+  return (
+    <WorkspaceContext.Provider value={workspace}>
+      <WorkTimer {...props} />
+    </WorkspaceContext.Provider>
+  );
+}
+
+function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   const { t, i18n } = useTranslation();
+  const { entries, preferences, workEntries, changesChannel } = useWorkspace();
+  const [accountOpen, setAccountOpen] = useState(false);
   const [settings, setSettings] = useState<UserPreferences>();
   const [loadFailure, setLoadFailure] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -110,7 +134,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [attempt, i18n]);
+  }, [attempt, entries, i18n, preferences]);
   useEffect(() => {
     const onRoute = () => setHash(window.location.hash);
     window.addEventListener('hashchange', onRoute);
@@ -130,9 +154,7 @@ export function App() {
   }, [page]);
   useEffect(() => {
     const channel =
-      typeof BroadcastChannel === 'undefined'
-        ? undefined
-        : new BroadcastChannel('worktimer-v2-local-changes');
+      typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(changesChannel);
     const refresh = () => setRevision((value) => value + 1);
     if (channel) channel.onmessage = refresh;
     const unsubscribe = workEntries.subscribe((event) => {
@@ -143,7 +165,7 @@ export function App() {
       unsubscribe();
       channel?.close();
     };
-  }, []);
+  }, [changesChannel, workEntries]);
   useEffect(() => {
     if (!activity || activity.error) return;
     const timeout = window.setTimeout(() => setActivity(undefined), 3500);
@@ -189,12 +211,7 @@ export function App() {
         {t('app.skip')}
       </a>
       <aside className="sidebar">
-        <a className="brand" href="#/" aria-label={t('app.title')}>
-          <span className="brand-mark">
-            <Clock3 size={24} strokeWidth={2.3} />
-          </span>
-          <span>{t('app.name')}</span>
-        </a>
+        <WorkspaceBrand auth={auth} account={account} onOpen={() => setAccountOpen(true)} />
         <nav className="navigation" aria-label={t('nav.main')}>
           {visibleNavigation.map(({ page: item, href, icon: Icon }) => (
             <a
@@ -215,12 +232,12 @@ export function App() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <a className="brand mobile-brand" href="#/" aria-label={t('app.title')}>
-            <span className="brand-mark">
-              <Clock3 size={20} strokeWidth={2.3} />
-            </span>
-            <span>{t('app.name')}</span>
-          </a>
+          <WorkspaceBrand
+            auth={auth}
+            account={account}
+            onOpen={() => setAccountOpen(true)}
+            mobile
+          />
           {settings && <TopDate key={settings.timezone} timezone={settings.timezone} />}
           <button
             className="settings-trigger"
@@ -240,6 +257,11 @@ export function App() {
           className="main-content"
           aria-busy={editorLoading || undefined}
         >
+          {authUnavailable && (
+            <p className="error-text" role="alert">
+              {authUnavailable}
+            </p>
+          )}
           {settings ? (
             <Suspense fallback={<Feedback state="loading" retry={() => undefined} />}>
               <PageContent
@@ -265,6 +287,13 @@ export function App() {
         </main>
       </div>
       <Suspense fallback={null}>
+        {accountOpen &&
+          auth &&
+          (account ? (
+            <AccountDialog auth={auth} account={account} onClose={() => setAccountOpen(false)} />
+          ) : (
+            <AuthDialog auth={auth} onClose={() => setAccountOpen(false)} />
+          ))}
         {details && settings && (
           <EntryDetails
             record={details}
@@ -303,6 +332,39 @@ export function App() {
         </div>
       )}
     </div>
+  );
+}
+
+function WorkspaceBrand({
+  auth,
+  account,
+  onOpen,
+  mobile,
+}: AccountProps & { onOpen: () => void; mobile?: boolean }) {
+  const { t } = useTranslation();
+  const className = mobile ? 'brand mobile-brand' : 'brand';
+  const content = (
+    <>
+      <span className="brand-mark">
+        <Clock3 size={mobile ? 20 : 24} strokeWidth={2.3} />
+      </span>
+      <span>{t(account ? 'auth.account' : 'app.name')}</span>
+    </>
+  );
+  const authAvailable =
+    auth &&
+    isFeatureAvailable('account.signIn', {
+      ...localFeatures,
+      modules: new Set(['local', 'auth']),
+    });
+  return authAvailable ? (
+    <button type="button" className={className} onClick={onOpen} aria-label={t('auth.account')}>
+      {content}
+    </button>
+  ) : (
+    <a className={className} href="#/" aria-label={t('app.title')}>
+      {content}
+    </a>
   );
 }
 
