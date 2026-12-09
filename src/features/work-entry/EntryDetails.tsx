@@ -19,7 +19,7 @@ export function EntryDetails({
   const clock = (value: LocalTime) =>
     value.date !== entry.workDate ? `${date(value.date)} · ${value.time}` : value.time;
   return (
-    <Dialog title={t('entry.details')} onClose={onClose} compact>
+    <Dialog title={t('entry.details')} onClose={onClose} compact dismissOnBackdrop>
       <div className="dialog-body details-body">
         <dl className="details-metrics">
           <div>

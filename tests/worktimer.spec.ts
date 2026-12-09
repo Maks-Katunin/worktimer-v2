@@ -194,6 +194,93 @@ test('weekly chart opens matching statistics and team entry points explain acces
   await expect(page.getByRole('heading', { name: 'Teams', exact: true })).toBeVisible();
 });
 
+test.describe('shift details on touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('closes by backdrop tap, Escape or close while keeping taps inside', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Add work day' }).click();
+    await fillShift(page, '0701', '1730');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+    const open = page.getByRole('button', { name: /^Shift details ·/ });
+    const details = page.getByRole('dialog', { name: 'Shift details' });
+    await open.click();
+    await details.getByText('Actual work time').tap();
+    await expect(details).toBeVisible();
+
+    const bounds = await details.boundingBox();
+    if (!bounds) throw new Error('Missing shift details bounds.');
+    await page.mouse.move(bounds.x + 12, bounds.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await expect(details).toBeVisible();
+
+    await page.touchscreen.tap(2, 2);
+    await expect(details).toBeHidden();
+
+    await open.click();
+    await expect(details).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details).toBeHidden();
+
+    await open.click();
+    await details.getByRole('button', { name: 'Close' }).tap();
+    await expect(details).toBeHidden();
+  });
+});
+
+test('break cards stand out in both themes and edits survive accidental dismissal', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Add work day' }).click();
+  const editor = page.getByRole('dialog', { name: 'Add work day' });
+  await fillShift(page, '0701', '1730');
+  for (let count = 0; count < 2; count += 1) {
+    await editor.getByRole('button', { name: 'Add break', exact: true }).click();
+  }
+  const cards = editor.getByRole('group', { name: /^Break [12]$/ });
+  await expect(cards).toHaveCount(2);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const dialogBackground = await editor.evaluate(
+      (node) => getComputedStyle(node).backgroundColor,
+    );
+    for (const card of await cards.all()) {
+      await expect(card).not.toHaveCSS('background-color', dialogBackground);
+      await expect(card).toHaveCSS('border-inline-start-width', '3px');
+      await expect(card.locator('legend')).toHaveCSS('font-weight', '720');
+    }
+  }
+
+  await editor.getByRole('textbox', { name: 'Note' }).fill('Unsaved new shift');
+  await page.mouse.click(2, 2);
+  await expect(editor.getByRole('textbox', { name: 'Note' })).toHaveValue('Unsaved new shift');
+  await page.keyboard.press('Escape');
+  const confirmation = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Note' })).toHaveValue('Unsaved new shift');
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const edit = page.getByRole('button', { name: /^Edit ·/ });
+  await edit.click();
+  const editForm = page.getByRole('dialog', { name: 'Edit work day' });
+  await editForm.getByRole('textbox', { name: 'Note' }).fill('Unsaved edits');
+  await page.mouse.click(2, 2);
+  await expect(editForm.getByRole('textbox', { name: 'Note' })).toHaveValue('Unsaved edits');
+  await editForm.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(confirmation).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editForm.getByRole('textbox', { name: 'Note' })).toHaveValue('Unsaved edits');
+  await editForm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Discard changes' }).click();
+  await edit.click();
+  await expect(editForm.getByRole('textbox', { name: 'Note' })).toHaveValue('Unsaved new shift');
+});
+
 test('production opens a real Phase 1 IndexedDB without changing its saved work time', async ({
   page,
 }) => {
@@ -240,6 +327,7 @@ test('rotation retains the selected page, period, search and open draft', async 
   await expect(page.getByLabel('Start time', { exact: true })).toHaveValue('07:01');
   await expect(page.getByLabel('End time', { exact: true })).toHaveValue('17:30');
   await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Discard changes' }).click();
   await expect(page).toHaveURL(/#\/journal$/);
   await expect(page.getByRole('combobox', { name: 'Period', exact: true })).toHaveValue('week');
   await expect(page.getByRole('searchbox')).toHaveValue('draft search');

@@ -958,15 +958,22 @@ textarea {
 }
 .break-card {
   border: 1px solid var(--line);
+  border-color: color-mix(in srgb, var(--line) 62%, var(--muted));
+  border-inline-start: 3px solid var(--bar);
   border-radius: 9px;
   padding: 8px 10px 11px;
   margin-top: 9px;
   min-width: 0;
+  background: var(--subtle);
 }
 .break-card legend {
-  padding: 0 5px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--green-soft);
+  color: var(--green-strong);
   font-size: 0.8rem;
-  font-weight: 630;
+  font-weight: 720;
 }
 .break-toolbar,
 .break-move {
@@ -982,6 +989,7 @@ textarea {
   width: 34px;
   height: 32px;
   border: 1px solid var(--line);
+  background: var(--surface);
 }
 .checkbox {
   display: flex;

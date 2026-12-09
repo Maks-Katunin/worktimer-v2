@@ -89,6 +89,10 @@ export default {
   entry: {
     addTitle: 'Add work day',
     editTitle: 'Edit work day',
+    discardTitle: 'Discard unsaved changes?',
+    discardBody: 'Your changes to this shift will be lost.',
+    keepEditing: 'Keep editing',
+    discardChanges: 'Discard changes',
     date: 'Date',
     endDate: 'End date',
     changeEndDate: 'Change end date',

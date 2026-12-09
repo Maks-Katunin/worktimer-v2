@@ -23,6 +23,22 @@ import { workEntries } from '../../app/dependencies';
 import { BreakEditor } from './BreakEditor';
 import { TimeField } from './TimeField';
 
+function editableValues(draft: EntryDraft) {
+  const timeValues = (time?: LocalTime) =>
+    time && [time.date, time.time, time.occurrence ?? 'earlier'];
+  return [
+    timeValues(draft.start),
+    timeValues(draft.end),
+    draft.note,
+    draft.breaks.map(({ id, name, start, durationMinutes }) => [
+      id,
+      name,
+      timeValues(start),
+      durationMinutes,
+    ]),
+  ];
+}
+
 export function EntryEditor({
   initial,
   record,
@@ -47,6 +63,7 @@ export function EntryEditor({
   const [busy, setBusy] = useState(false);
   const inProgress = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const rule = record?.entry.calculationRuleSnapshot ?? preferences.rule;
   const preview = previewEntry(draft, rule, record);
   const needsRecalculation =
@@ -142,6 +159,40 @@ export function EntryEditor({
     void persist('saved');
   }
 
+  function requestClose() {
+    if (JSON.stringify(editableValues(draft)) !== JSON.stringify(editableValues(initial))) {
+      setConfirmDiscard(true);
+    } else {
+      onClose();
+    }
+  }
+
+  if (confirmDiscard)
+    return (
+      <Dialog
+        key="discard"
+        title={t('entry.discardTitle')}
+        onClose={() => setConfirmDiscard(false)}
+        compact
+      >
+        <div className="dialog-body">
+          <p>{t('entry.discardBody')}</p>
+        </div>
+        <div className="dialog-footer">
+          <button
+            type="button"
+            className="button button--outline"
+            onClick={() => setConfirmDiscard(false)}
+          >
+            {t('entry.keepEditing')}
+          </button>
+          <button type="button" className="button button--danger" onClick={onClose}>
+            {t('entry.discardChanges')}
+          </button>
+        </div>
+      </Dialog>
+    );
+
   if (confirmDelete && record)
     return (
       <Dialog
@@ -194,7 +245,7 @@ export function EntryEditor({
     <Dialog
       key="editor"
       title={t(record ? 'entry.editTitle' : 'entry.addTitle')}
-      onClose={onClose}
+      onClose={requestClose}
       busy={busy}
     >
       <form className="dialog-form" noValidate onSubmit={submit}>
@@ -375,7 +426,7 @@ export function EntryEditor({
             type="button"
             className="button button--outline"
             disabled={busy}
-            onClick={onClose}
+            onClick={requestClose}
           >
             {t('action.cancel')}
           </button>

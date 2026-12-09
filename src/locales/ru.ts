@@ -93,6 +93,10 @@ export default {
   entry: {
     addTitle: 'Добавить день',
     editTitle: 'Изменить смену',
+    discardTitle: 'Отменить несохранённые изменения?',
+    discardBody: 'Изменения этой смены будут потеряны.',
+    keepEditing: 'Продолжить редактирование',
+    discardChanges: 'Отменить изменения',
     date: 'Дата',
     endDate: 'Дата окончания',
     changeEndDate: 'Выбрать дату окончания',
