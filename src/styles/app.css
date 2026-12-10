@@ -1496,6 +1496,23 @@ textarea {
   display: grid;
   gap: 4px;
 }
+.password-field {
+  display: grid;
+  gap: 4px;
+}
+.password-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+}
+.password-controls input::-ms-reveal {
+  display: none;
+}
+.password-toggle {
+  inline-size: 44px;
+  block-size: 44px;
+}
 .auth-actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
 const executablePath = process.env.WORKTIMER_CHROMIUM;
-const baseURL = 'http://localhost:4173/worktimer-v2/';
+const port = Number(process.env.WORKTIMER_E2E_PORT ?? 4173);
+const baseURL = `http://localhost:${port}/worktimer-v2/`;
 
 export default defineConfig({
   testDir: './tests',
@@ -15,7 +16,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'npm run preview -- --port 4173 --strictPort',
+    command: `npm run preview -- --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
   },

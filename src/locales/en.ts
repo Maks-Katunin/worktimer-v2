@@ -7,6 +7,7 @@ export default {
   },
   auth: {
     account: 'Account',
+    profile: 'My profile',
     signIn: 'Sign in',
     register: 'Create account',
     reset: 'Reset password',
@@ -14,6 +15,8 @@ export default {
     password: 'Password',
     currentPassword: 'Current password',
     newPassword: 'New password',
+    showPassword: 'Show {{field}}',
+    hidePassword: 'Hide {{field}}',
     changePassword: 'Change password',
     passwordChanged: 'Password changed.',
     resetSent: 'If an account exists for this address, a password reset email will be sent.',
@@ -50,6 +53,8 @@ export default {
   teams: {
     empty: 'No teams yet',
     access: 'Sign in will be required to create or join a team.',
+    signIn: 'Sign in or create an account to continue.',
+    unavailable: 'Creating and joining teams will be available at a later stage.',
     create: 'Create team',
     join: 'Join team',
   },

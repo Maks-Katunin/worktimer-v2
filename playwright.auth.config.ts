@@ -15,7 +15,11 @@ export default defineConfig({
     trace: 'off',
   },
   webServer: {
-    command: 'npm run build:emulator && vite preview --outDir dist-auth --port 4174 --strictPort',
+    command:
+      'vite build --outDir dist-auth && vite preview --outDir dist-auth --port 4174 --strictPort',
+    env: {
+      VITE_WORKTIMER_AUTH_EMULATOR_URL: `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'}`,
+    },
     url: baseURL,
     reuseExistingServer: false,
   },

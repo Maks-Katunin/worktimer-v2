@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../../components/Dialog';
 import { authMessage, type Authentication } from '../../services/auth/session';
+import { PasswordField } from './PasswordField';
 
 type Mode = 'signIn' | 'register' | 'reset';
 const modes: Mode[] = ['signIn', 'register', 'reset'];
@@ -77,17 +78,14 @@ export function AuthDialog({ auth, onClose }: { auth: Authentication; onClose: (
               />
             </label>
             {mode !== 'reset' && (
-              <label>
-                {t('auth.password')}
-                <input
-                  required
-                  type="password"
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  minLength={mode === 'register' ? 6 : undefined}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
+              <PasswordField
+                key={mode}
+                field="password"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                minLength={mode === 'register' ? 6 : undefined}
+                value={password}
+                onChange={setPassword}
+              />
             )}
           </fieldset>
           {notice && <p role="status">{t('auth.resetSent')}</p>}

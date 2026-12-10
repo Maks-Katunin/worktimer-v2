@@ -9,6 +9,7 @@ export default {
   },
   auth: {
     account: 'Аккаунт',
+    profile: 'Мой профиль',
     signIn: 'Войти',
     register: 'Создать аккаунт',
     reset: 'Восстановить пароль',
@@ -16,6 +17,8 @@ export default {
     password: 'Пароль',
     currentPassword: 'Текущий пароль',
     newPassword: 'Новый пароль',
+    showPassword: 'Показать {{field}}',
+    hidePassword: 'Скрыть {{field}}',
     changePassword: 'Изменить пароль',
     passwordChanged: 'Пароль изменён.',
     resetSent:
@@ -54,6 +57,8 @@ export default {
   teams: {
     empty: 'Пока нет команд',
     access: 'Создать команду или вступить в неё можно будет после входа в аккаунт.',
+    signIn: 'Войдите или создайте аккаунт, чтобы продолжить.',
+    unavailable: 'Создание команд и вступление в них станут доступны позже.',
     create: 'Создать команду',
     join: 'Вступить в команду',
   },

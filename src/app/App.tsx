@@ -68,6 +68,7 @@ const navigation = [
 const visibleNavigation = navigation.filter(({ feature }) =>
   isFeatureAvailable(feature, localFeatures),
 );
+const authenticationFeatures = { ...localFeatures, modules: new Set(['local', 'auth']) };
 
 function useToday(timezone: string) {
   const [today, setToday] = useState(() => nowInZone(timezone).date);
@@ -97,6 +98,10 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   const { t, i18n } = useTranslation();
   const { entries, preferences, workEntries, changesChannel } = useWorkspace();
   const [accountOpen, setAccountOpen] = useState(false);
+  const openAccount =
+    auth && isFeatureAvailable('account.signIn', authenticationFeatures)
+      ? () => setAccountOpen(true)
+      : undefined;
   const [settings, setSettings] = useState<UserPreferences>();
   const [loadFailure, setLoadFailure] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -211,7 +216,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
         {t('app.skip')}
       </a>
       <aside className="sidebar">
-        <WorkspaceBrand auth={auth} account={account} onOpen={() => setAccountOpen(true)} />
+        <WorkspaceBrand account={account} onOpen={openAccount} />
         <nav className="navigation" aria-label={t('nav.main')}>
           {visibleNavigation.map(({ page: item, href, icon: Icon }) => (
             <a
@@ -232,12 +237,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <WorkspaceBrand
-            auth={auth}
-            account={account}
-            onOpen={() => setAccountOpen(true)}
-            mobile
-          />
+          <WorkspaceBrand account={account} onOpen={openAccount} mobile />
           {settings && <TopDate key={settings.timezone} timezone={settings.timezone} />}
           <button
             className="settings-trigger"
@@ -273,6 +273,8 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
                 onAdd={add}
                 onEdit={edit}
                 onView={view}
+                signedIn={Boolean(account)}
+                onSignIn={account ? undefined : openAccount}
               />
             </Suspense>
           ) : (
@@ -336,11 +338,14 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
 }
 
 function WorkspaceBrand({
-  auth,
   account,
   onOpen,
   mobile,
-}: AccountProps & { onOpen: () => void; mobile?: boolean }) {
+}: {
+  account?: Account;
+  onOpen?: () => void;
+  mobile?: boolean;
+}) {
   const { t } = useTranslation();
   const className = mobile ? 'brand mobile-brand' : 'brand';
   const content = (
@@ -348,17 +353,16 @@ function WorkspaceBrand({
       <span className="brand-mark">
         <Clock3 size={mobile ? 20 : 24} strokeWidth={2.3} />
       </span>
-      <span>{t(account ? 'auth.account' : 'app.name')}</span>
+      <span>{t(account ? 'auth.profile' : 'app.name')}</span>
     </>
   );
-  const authAvailable =
-    auth &&
-    isFeatureAvailable('account.signIn', {
-      ...localFeatures,
-      modules: new Set(['local', 'auth']),
-    });
-  return authAvailable ? (
-    <button type="button" className={className} onClick={onOpen} aria-label={t('auth.account')}>
+  return onOpen ? (
+    <button
+      type="button"
+      className={className}
+      onClick={onOpen}
+      aria-label={t(account ? 'auth.profile' : 'auth.account')}
+    >
       {content}
     </button>
   ) : (
@@ -389,6 +393,8 @@ function PageContent({
   onAdd,
   onEdit,
   onView,
+  signedIn,
+  onSignIn,
 }: {
   page: Page;
   weekAnchor?: string;
@@ -397,11 +403,13 @@ function PageContent({
   onAdd?: () => void;
   onEdit: (id: string) => void;
   onView: (id: string) => void;
+  signedIn: boolean;
+  onSignIn?: () => void;
 }) {
   const today = useToday(preferences.timezone);
   const props = { preferences, today, revision, onAdd, onEdit, onView };
   if (page === 'journal') return <Journal {...props} />;
   if (page === 'statistics') return <StatisticsPage {...props} weekAnchor={weekAnchor} />;
-  if (page === 'teams') return <Teams />;
+  if (page === 'teams') return <Teams signedIn={signedIn} onSignIn={onSignIn} />;
   return <Dashboard {...props} />;
 }

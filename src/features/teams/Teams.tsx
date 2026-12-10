@@ -1,7 +1,7 @@
 import { LogIn, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-export function Teams() {
+export function Teams({ signedIn, onSignIn }: { signedIn: boolean; onSignIn?: () => void }) {
   const { t } = useTranslation();
   return (
     <>
@@ -11,14 +11,15 @@ export function Teams() {
       <section className="panel teams-panel" aria-label={t('teams.empty')}>
         <h2>{t('teams.empty')}</h2>
         <p id="teams-access" className="muted">
-          {t('teams.access')}
+          {t(signedIn ? 'teams.unavailable' : onSignIn ? 'teams.signIn' : 'teams.access')}
         </p>
         <div className="team-actions">
           <button
             type="button"
             className="button button--primary"
             aria-describedby="teams-access"
-            disabled
+            disabled={!onSignIn}
+            onClick={onSignIn}
           >
             <Plus size={18} aria-hidden="true" />
             {t('teams.create')}
@@ -27,7 +28,8 @@ export function Teams() {
             type="button"
             className="button button--outline"
             aria-describedby="teams-access"
-            disabled
+            disabled={!onSignIn}
+            onClick={onSignIn}
           >
             <LogIn size={18} aria-hidden="true" />
             {t('teams.join')}

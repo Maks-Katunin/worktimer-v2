@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { useWorkspace } from '../../app/dependencies';
 import { Dialog } from '../../components/Dialog';
 import { authMessage, type Account, type Authentication } from '../../services/auth/session';
+import { PasswordField } from './PasswordField';
+
+type Feedback = { key: string; role: 'alert' | 'status'; scope?: Account };
 
 export function AccountDialog({
   account,
@@ -21,19 +24,23 @@ export function AccountDialog({
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [feedback, setFeedback] = useState<Feedback>();
+  const message = feedback && (!feedback.scope || feedback.scope === account) && (
+    <p role={feedback.role} className={feedback.role === 'alert' ? 'error-text' : undefined}>
+      {t(feedback.key)}
+    </p>
+  );
 
-  async function perform(operation: () => Promise<void>) {
+  async function perform(operation: () => Promise<string | void>, scope?: Account) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
-    setError('');
-    setNotice('');
+    setFeedback(undefined);
     try {
-      await operation();
+      const key = await operation();
+      if (key) setFeedback({ key, role: 'status', scope });
     } catch (failure) {
-      setError(authMessage(failure));
+      setFeedback({ key: authMessage(failure), role: 'alert', scope });
     } finally {
       working.current = false;
       setBusy(false);
@@ -58,7 +65,7 @@ export function AccountDialog({
       try {
         await auth.changePassword(password, newPassword);
         setScreen('overview');
-        setNotice('auth.passwordChanged');
+        return 'auth.passwordChanged';
       } finally {
         setPassword('');
         setNewPassword('');
@@ -81,8 +88,8 @@ export function AccountDialog({
                 onClick={() =>
                   void perform(async () => {
                     await auth.sendVerification(i18n.language);
-                    setNotice('auth.verificationSent');
-                  })
+                    return 'auth.verificationSent';
+                  }, account)
                 }
               >
                 {t('auth.resend')}
@@ -91,7 +98,7 @@ export function AccountDialog({
                 type="button"
                 className="button button--outline"
                 disabled={busy}
-                onClick={() => void perform(() => auth.refresh())}
+                onClick={() => void perform(() => auth.refresh(), account)}
               >
                 {t('auth.checkVerification')}
               </button>
@@ -103,8 +110,7 @@ export function AccountDialog({
               className="button button--outline"
               disabled={busy}
               onClick={() => {
-                setError('');
-                setNotice('');
+                setFeedback(undefined);
                 setScreen('password');
               }}
             >
@@ -119,45 +125,28 @@ export function AccountDialog({
               {t('auth.signOut')}
             </button>
           </div>
-          {notice && <p role="status">{t(notice)}</p>}
-          {error && (
-            <p className="error-text" role="alert">
-              {t(error)}
-            </p>
-          )}
+          {message}
         </div>
       )}
       {screen === 'password' && (
         <form className="dialog-form" onSubmit={changePassword}>
           <div className="dialog-body auth-body">
             <fieldset className="auth-fields" disabled={busy}>
-              <label>
-                {t('auth.currentPassword')}
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-              <label>
-                {t('auth.newPassword')}
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={6}
-                  required
-                  value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                />
-              </label>
+              <PasswordField
+                field="currentPassword"
+                autoComplete="current-password"
+                value={password}
+                onChange={setPassword}
+              />
+              <PasswordField
+                field="newPassword"
+                autoComplete="new-password"
+                minLength={6}
+                value={newPassword}
+                onChange={setNewPassword}
+              />
             </fieldset>
-            {error && (
-              <p className="error-text" role="alert">
-                {t(error)}
-              </p>
-            )}
+            {message}
           </div>
           <div className="dialog-footer">
             <button
@@ -167,7 +156,7 @@ export function AccountDialog({
               onClick={() => {
                 setPassword('');
                 setNewPassword('');
-                setError('');
+                setFeedback(undefined);
                 setScreen('overview');
               }}
             >
@@ -184,11 +173,7 @@ export function AccountDialog({
           <div className="dialog-body auth-body">
             <p>{t('auth.signOutLocal')}</p>
             {pendingCount > 0 && <p>{t('auth.pending', { count: pendingCount })}</p>}
-            {error && (
-              <p className="error-text" role="alert">
-                {t(error)}
-              </p>
-            )}
+            {message}
           </div>
           <div className="dialog-footer">
             <button
@@ -196,7 +181,7 @@ export function AccountDialog({
               className="button button--outline"
               disabled={busy}
               onClick={() => {
-                setError('');
+                setFeedback(undefined);
                 setScreen('overview');
               }}
             >
