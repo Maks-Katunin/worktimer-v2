@@ -3,6 +3,7 @@ import profile from './profile.en';
 export default {
   profile,
   app: {
+    preview: 'Preview · Local mode. Sign-in is available on the development test stand.',
     name: 'WorkTimer',
     title: 'WorkTimer 2.0',
     local: 'On this device',

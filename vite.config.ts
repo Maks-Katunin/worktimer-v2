@@ -92,9 +92,75 @@ self.addEventListener('fetch', event => {
   };
 }
 
-export default defineConfig({
-  base: '/worktimer-v2/',
-  plugins: [react(), tailwindcss(), offlineShell()],
-  server: { host: '0.0.0.0' },
-  preview: { host: '0.0.0.0' },
+function previewMetadata(origin: string | undefined): Plugin {
+  if (!origin) throw new Error('Set WORKTIMER_PREVIEW_ORIGIN to the HTTPS origin of the Preview.');
+  const site = new URL(origin);
+  if (site.protocol !== 'https:' || site.href !== `${site.origin}/`)
+    throw new Error('WORKTIMER_PREVIEW_ORIGIN must be an HTTPS origin without a path.');
+
+  const title = 'WorkTimer 2.0 — Preview';
+  const description =
+    'Track your work time. Manage your history. Understand your working patterns.';
+  const image = new URL('open-graph.png', site).href;
+  const alt = 'WorkTimer 2.0. Your time. Your control.';
+  const openGraph = {
+    title,
+    description,
+    image,
+    'image:width': '1200',
+    'image:height': '630',
+    'image:alt': alt,
+    type: 'website',
+    site_name: 'WorkTimer 2.0',
+    url: site.href,
+  };
+  const twitter = { card: 'summary_large_image', title, description, image, 'image:alt': alt };
+
+  return {
+    name: 'worktimer-preview',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return {
+        html: html.replace('<title>WorkTimer 2.0</title>', `<title>${title}</title>`),
+        tags: [
+          { tag: 'meta', attrs: { name: 'description', content: description } },
+          { tag: 'meta', attrs: { name: 'robots', content: 'noindex' } },
+          ...Object.entries(openGraph).map(([key, content]) => ({
+            tag: 'meta',
+            attrs: { property: `og:${key}`, content },
+          })),
+          ...Object.entries(twitter).map(([key, content]) => ({
+            tag: 'meta',
+            attrs: { name: `twitter:${key}`, content },
+          })),
+        ],
+      };
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'open-graph.png',
+        source: readFileSync(new URL('./branding/open-graph.png', import.meta.url)),
+      });
+    },
+  };
+}
+
+export default defineConfig(({ command, mode }) => {
+  const preview = mode === 'preview';
+  return {
+    base: preview ? '/' : '/worktimer-v2/',
+    plugins: [
+      react(),
+      tailwindcss(),
+      preview && command === 'build' && previewMetadata(process.env.WORKTIMER_PREVIEW_ORIGIN),
+      offlineShell(),
+    ],
+    ...(preview && {
+      define: { 'import.meta.env.VITE_WORKTIMER_AUTH_EMULATOR_URL': 'undefined' },
+      build: { outDir: 'dist-preview' },
+    }),
+    server: { host: '0.0.0.0' },
+    preview: { host: '0.0.0.0' },
+  };
 });

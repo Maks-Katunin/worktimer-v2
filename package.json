@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "build": "vite build",
+    "build:preview": "vite build --mode preview",
     "preview": "vite preview",
     "build:emulator": "VITE_WORKTIMER_AUTH_EMULATOR_URL=http://127.0.0.1:9099 vite build --outDir dist-auth",
     "emulator:auth": "firebase emulators:start --only auth --project demo-worktimer-v2",

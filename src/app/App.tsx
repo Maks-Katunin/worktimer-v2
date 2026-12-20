@@ -32,6 +32,8 @@ import {
 import { createWorkspace, useWorkspace, WorkspaceContext } from './dependencies';
 import type { Account, Authentication } from '../services/auth/session';
 
+const previewBuild = import.meta.env.MODE === 'preview';
+
 const Journal = lazy(() =>
   import('../features/journal/Journal').then(({ Journal }) => ({ default: Journal })),
 );
@@ -231,7 +233,8 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   useEffect(() => {
     document.documentElement.lang = i18n.language;
     document.documentElement.dataset.theme = settings?.theme ?? 'system';
-    document.title = page === 'home' ? t('app.title') : `${title} · ${t('app.title')}`;
+    const appTitle = previewBuild ? 'WorkTimer 2.0 — Preview' : t('app.title');
+    document.title = page === 'home' ? appTitle : `${title} · ${appTitle}`;
   }, [i18n.language, page, settings?.theme, t, title]);
   useEffect(() => {
     if (previousPage.current !== page) {
@@ -344,6 +347,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
           className="main-content"
           aria-busy={editorLoading || undefined}
         >
+          {previewBuild && <p className="preview-notice">{t('app.preview')}</p>}
           {authUnavailable && (
             <p className="error-text" role="alert">
               {authUnavailable}

@@ -5,6 +5,7 @@ import profile from './profile.ru';
 export default {
   profile,
   app: {
+    preview: 'Preview · Локальный режим. Вход доступен на стенде разработки.',
     name: 'WorkTimer',
     title: 'WorkTimer 2.0',
     local: 'На этом устройстве',
