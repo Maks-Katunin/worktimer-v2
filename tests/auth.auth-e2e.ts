@@ -35,11 +35,13 @@ async function authenticate(
 
 async function saveShift(page: Page, note: string) {
   await page.getByRole('button', { name: 'Add work day' }).click();
-  await page.getByLabel('Start time', { exact: true }).fill('0701');
-  await page.getByLabel('End time', { exact: true }).fill('1701');
-  await page.getByRole('textbox', { name: 'Note' }).fill(note);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText(note, { exact: true })).toBeVisible();
+  const editor = page.getByRole('dialog', { name: 'Add work day', exact: true });
+  await editor.getByLabel('Start time', { exact: true }).fill('0701');
+  await editor.getByLabel('End time', { exact: true }).fill('1701');
+  await editor.getByRole('textbox', { name: 'Note' }).fill(note);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Work day saved.' })).toBeVisible();
+  await expect(editor).toBeHidden();
 }
 
 async function signOut(page: Page, pending = false) {
@@ -116,39 +118,67 @@ test('offline reload and offline sign-out keep guest and two accounts separate',
 }) => {
   const first = emailAddress();
   const second = emailAddress();
+  const history = page.getByRole('region', { name: 'Recorded shifts', exact: true });
+  const period = page.getByRole('combobox', { name: 'Period', exact: true });
+  const guestShift = history.getByText('Guest shift', { exact: true });
+  const firstShift = history.getByText('Account A shift', { exact: true });
+  const offlineShift = history.getByText('Account A offline shift', { exact: true });
+  const secondShift = history.getByText('Account B shift', { exact: true });
+  const openHistory = async () => {
+    await page.getByRole('link', { name: 'Journal', exact: true }).click();
+    await expect(period).toHaveValue('all');
+  };
+
   await page.goto('./');
   await saveShift(page, 'Guest shift');
   await authenticate(page, 'Create account', first);
-  await expect(page.getByText('Guest shift', { exact: true })).toHaveCount(0);
+  await openHistory();
+  await expect(history.getByRole('heading', { name: 'No matching shifts' })).toBeVisible();
   await saveShift(page, 'Account A shift');
+  await expect(firstShift).toBeVisible();
+  await expect(guestShift).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
     .toBe(true);
 
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByText('Account A shift', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  await expect(accountButton(page)).toHaveAccessibleName('My profile');
+  await expect(period).toHaveValue('all');
+  await expect(firstShift).toBeVisible();
+  await expect(guestShift).toHaveCount(0);
   await saveShift(page, 'Account A offline shift');
+  await expect(offlineShift).toBeVisible();
+
   await accountButton(page).click();
+  await expect(accountSecurity(page).getByText(first, { exact: true })).toBeVisible();
   const dialog = signOutDialog(page);
   await accountSecurity(page).getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(dialog.getByText('Pending changes: 2.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('Guest shift', { exact: true })).toBeVisible();
-  await expect(page.getByText('Account A shift', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Account A offline shift', { exact: true })).toHaveCount(0);
+  await expect(accountButton(page)).toHaveAccessibleName('Account');
+  await openHistory();
+  await expect(guestShift).toBeVisible();
+  await expect(firstShift).toHaveCount(0);
+  await expect(offlineShift).toHaveCount(0);
 
   await context.setOffline(false);
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await authenticate(page, 'Create account', second);
+  await openHistory();
   await saveShift(page, 'Account B shift');
-  await expect(page.getByText('Account A shift', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Account A offline shift', { exact: true })).toHaveCount(0);
+  await expect(secondShift).toBeVisible();
+  await expect(firstShift).toHaveCount(0);
+  await expect(offlineShift).toHaveCount(0);
+  await expect(guestShift).toHaveCount(0);
   await signOut(page, true);
   await authenticate(page, 'Sign in', first);
-  await expect(page.getByText('Account A shift', { exact: true })).toBeVisible();
-  await expect(page.getByText('Account A offline shift', { exact: true })).toBeVisible();
-  await expect(page.getByText('Account B shift', { exact: true })).toHaveCount(0);
+  await openHistory();
+  await expect(firstShift).toBeVisible();
+  await expect(offlineShift).toBeVisible();
+  await expect(secondShift).toHaveCount(0);
+  await expect(guestShift).toHaveCount(0);
   await accountButton(page).click();
   await accountSecurity(page).getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(dialog.getByText('Pending changes: 2.')).toBeVisible();
