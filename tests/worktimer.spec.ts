@@ -140,7 +140,7 @@ test('duration displays use localized quarter hours after aggregating exact minu
   await expect(
     page.locator('.overview-panel').getByRole('definition').filter({ hasText: '0.25' }),
   ).toHaveCount(2);
-  await expect(page.locator('.week-chart li[title="0.25"]')).toHaveCount(1);
+  await expect(page.locator('.week-chart li[title$=" · 0.25"]')).toHaveCount(1);
 
   await page.getByRole('link', { name: 'Journal', exact: true }).click();
   await expect(
@@ -204,6 +204,7 @@ test('production reload and first visit to journal work offline after caching', 
 test('one date handles normal and overnight shifts, equal times and manual overrides', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'));
   await page.goto('./');
   await page.getByRole('button', { name: 'Add work day' }).click();
   await page.getByLabel('Date', { exact: true }).fill('2026-12-09');
@@ -243,12 +244,12 @@ test('weekly chart opens matching statistics and team entry points explain acces
   page,
 }) => {
   await page.goto('./');
-  const week = page.getByRole('region', { name: 'This week by day' });
+  const week = page.getByRole('region', { name: 'Work time by period' });
   const startRange = await week.locator('.chart-range').innerText();
   const chart = await week.locator('.week-chart').boundingBox();
   if (!chart) throw new Error('The week chart is not displayed.');
   await page.mouse.click(chart.x + chart.width / 2, chart.y + chart.height / 2);
-  await expect(page).toHaveURL(/#\/statistics\?week=\d{4}-\d{2}-\d{2}$/);
+  await expect(page).toHaveURL(/#\/statistics\?period=week&date=\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByRole('combobox', { name: 'Period', exact: true })).toHaveValue('week');
   await expect(page.getByText(startRange, { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Teams', exact: true }).click();
@@ -471,3 +472,66 @@ for (const [index, [width, height, position]] of viewports.entries()) {
     }
   });
 }
+
+test('dashboard shifts, totals, chart and journal stay on the selected calendar period', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-23T12:00:00Z'));
+  await page.goto('./');
+  for (const [date, note] of [
+    ['2026-11-20', 'November only'],
+    ['2026-12-15', 'Previous week in December'],
+    ['2026-12-23', 'Current week'],
+  ]) {
+    await page.getByRole('button', { name: 'Add work day' }).click();
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await fillShift(page, '0800', '1600');
+    await page.getByRole('textbox', { name: 'Note' }).fill(note);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+
+  const recent = page.getByRole('region', { name: 'Shifts in this period' });
+  const overview = page.getByRole('region', { name: 'Work time', exact: true });
+  const chart = page.getByRole('region', { name: 'Work time by period' });
+  const period = page.getByRole('combobox', { name: 'Period', exact: true });
+  const next = page.getByRole('button', { name: 'Next period' });
+  const previous = page.getByRole('button', { name: 'Previous period' });
+  await expect(next).toBeDisabled();
+  await expect(recent.getByText('Current week')).toBeVisible();
+  await expect(recent.getByText('Previous week in December')).toHaveCount(0);
+  await expect(chart.getByRole('listitem')).toHaveCount(7);
+  await expect(overview).toContainText('8:00');
+
+  await previous.click();
+  await expect(recent.getByText('Previous week in December')).toBeVisible();
+  await expect(recent.getByText('Current week')).toHaveCount(0);
+  await previous.click();
+  await expect(recent.getByText('No shifts in this period')).toBeVisible();
+
+  await period.selectOption('month');
+  await expect(recent.getByText('Current week')).toBeVisible();
+  await expect(recent.getByText('Previous week in December')).toBeVisible();
+  await expect(recent.getByText('November only')).toHaveCount(0);
+  await expect(overview).toContainText('16:00');
+  await period.selectOption('year');
+  await expect(chart.getByRole('listitem')).toHaveCount(12);
+  await expect(recent.getByText('November only')).toBeVisible();
+  await expect(overview).toContainText('24:00');
+
+  await period.selectOption('month');
+  await previous.click();
+  await expect(recent.getByText('November only')).toBeVisible();
+  await page.getByRole('button', { name: 'Add work day' }).click();
+  await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-23');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await recent.getByRole('link').click();
+  await expect(period).toHaveValue('month');
+  await expect(page.getByText('November only')).toBeVisible();
+  await expect(page.getByText('Current week')).toHaveCount(0);
+  await page.goBack();
+  await expect(recent.getByText('November only')).toBeVisible();
+  await chart.getByRole('link').click();
+  await expect(period).toHaveValue('month');
+  await expect(page).toHaveURL(/statistics\?period=month&date=2026-11-/);
+});

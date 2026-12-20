@@ -112,6 +112,7 @@ export interface UserPreferences {
   durationFormat: DurationFormat;
   weekStart: WeekStart;
   timezone: string;
+  timezoneMode?: 'device' | 'fixed';
   rule: CalculationRule;
 }
 

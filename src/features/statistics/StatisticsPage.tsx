@@ -1,3 +1,4 @@
+import type { CalendarSelection } from '../../app/App';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRecords } from '../../app/useRecords';
@@ -15,16 +16,21 @@ export function StatisticsPage({
   preferences,
   today,
   revision,
-  weekAnchor,
+  calendar,
 }: {
   preferences: UserPreferences;
   today: string;
   revision: number;
-  weekAnchor?: string;
+  calendar?: CalendarSelection;
 }) {
   const { t, i18n } = useTranslation();
   const [pagination, setPagination] = useState({ key: '', page: 1 });
-  const period = usePeriod(today, preferences.weekStart, weekAnchor ? 'week' : 'month', weekAnchor);
+  const period = usePeriod(
+    today,
+    preferences.weekStart,
+    calendar?.period ?? 'month',
+    calendar?.anchor,
+  );
   const { result, retry } = useRecords(period.range, revision, period.valid);
   const entries = useMemo(
     () => (result?.state === 'ready' ? result.records.map(({ entry }) => entry) : []),

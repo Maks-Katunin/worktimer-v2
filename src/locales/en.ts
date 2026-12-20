@@ -1,4 +1,7 @@
+import profile from './profile.en';
+
 export default {
+  profile,
   app: {
     name: 'WorkTimer',
     title: 'WorkTimer 2.0',
@@ -72,14 +75,10 @@ export default {
   home: {
     title: 'Work overview',
     summary: 'Work time',
-    week: 'This week',
-    month: 'This month',
-    year: 'This year',
-    recent: 'Recent shifts',
-    pattern: 'This week by day',
-    patternEmpty: 'Daily totals appear as you log shifts.',
-    emptyTitle: 'No shifts yet',
-    emptyBody: 'Add a work day to start building your journal.',
+    recent: 'Shifts in this period',
+    pattern: 'Work time by period',
+    patternEmpty: 'Totals appear as you log shifts.',
+    emptyTitle: 'No shifts in this period',
   },
   journal: {
     title: 'Work journal',
@@ -191,7 +190,8 @@ export default {
     weekStart: 'First day of the week',
     monday: 'Monday',
     sunday: 'Sunday',
-    timezone: 'Personal time zone',
+    timezone: 'Time zone',
+    deviceTimezone: 'Use device time zone',
     rounding: 'Round work time',
     none: 'No rounding',
     nearest: 'Nearest 15 minutes',

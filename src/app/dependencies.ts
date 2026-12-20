@@ -1,42 +1,70 @@
 import { createContext, useContext } from 'react';
+import { deviceTimezone } from '../domain/calendar';
+import type { UserPreferences } from '../domain/types';
 import { createAccountRepositories, createLocalRepositories } from '../repositories/indexedDb';
 import { createWorkEntryService } from '../services/workEntries';
 import type { PreferencesRepository } from '../repositories/contracts';
 
 let guest: ReturnType<typeof createLocalRepositories> | undefined;
 
+function deviceSettings(value: UserPreferences) {
+  const timezoneMode = value.timezoneMode ?? 'fixed';
+  return {
+    language: value.language,
+    theme: value.theme,
+    timezone: timezoneMode === 'device' ? deviceTimezone() : value.timezone,
+    timezoneMode,
+  };
+}
+
 export function createWorkspace(uid?: string) {
   const device = (guest ??= createLocalRepositories());
   const scoped = uid ? createAccountRepositories(uid) : device;
-  const preferences: PreferencesRepository = uid
-    ? {
-        ...scoped.preferences,
-        async getUser() {
-          const [account, deviceSettings] = await Promise.all([
-            scoped.preferences.getUser(),
-            device.preferences.getUser(),
-          ]);
-          return { ...account, language: deviceSettings.language, theme: deviceSettings.theme };
-        },
-        async updateUser(update) {
-          const { language, theme } = await device.preferences.getUser();
-          let nextDevice = { language, theme };
-          const updated = await scoped.preferences.updateUser((account) => {
-            const next = update({ ...account, language, theme });
-            nextDevice = { language: next.language, theme: next.theme };
-            return { ...next, language: account.language, theme: account.theme };
-          });
-          if (nextDevice.language !== language || nextDevice.theme !== theme) {
-            await device.preferences.updateUser((current) => ({ ...current, ...nextDevice }));
-          }
-          return { ...updated, ...nextDevice };
-        },
-      }
-    : device.preferences;
+  const preferences: PreferencesRepository = {
+    ...scoped.preferences,
+    async getUser() {
+      const local = await device.preferences.getUser();
+      return { ...(uid ? await scoped.preferences.getUser() : local), ...deviceSettings(local) };
+    },
+    async updateUser(update) {
+      if (!uid)
+        return device.preferences.updateUser((current) =>
+          update({ ...current, ...deviceSettings(current) }),
+        );
+      const originalDevice = deviceSettings(await device.preferences.getUser());
+      let nextDevice = originalDevice;
+      const updated = await scoped.preferences.updateUser((account) => {
+        const next = update({ ...account, ...originalDevice });
+        nextDevice = deviceSettings(next);
+        return {
+          ...next,
+          language: account.language,
+          theme: account.theme,
+          timezone: account.timezone,
+          timezoneMode: account.timezoneMode,
+        };
+      });
+      const changes = Object.fromEntries(
+        (Object.keys(nextDevice) as (keyof typeof nextDevice)[])
+          .filter((key) => nextDevice[key] !== originalDevice[key])
+          .map((key) => [key, nextDevice[key]]),
+      );
+      const savedDevice = Object.keys(changes).length
+        ? await device.preferences.updateUser((current) => ({ ...current, ...changes }))
+        : await device.preferences.getUser();
+      return { ...updated, ...deviceSettings(savedDevice) };
+    },
+  };
 
   return {
     entries: scoped.entries,
+    profile: scoped.profile,
     preferences,
+    async legacyAccountTimezone() {
+      if (!uid) return undefined;
+      const prior = await scoped.preferences.getUser();
+      return prior.timezoneMode === undefined ? prior.timezone : undefined;
+    },
     countPending: scoped.countPending,
     workEntries: createWorkEntryService(scoped.entries, preferences),
     changesChannel: uid ? `worktimer-v2-account:${uid}:changes` : 'worktimer-v2-local-changes',

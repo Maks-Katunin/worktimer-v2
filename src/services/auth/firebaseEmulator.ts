@@ -52,20 +52,25 @@ export function createEmulatorAuthentication(endpoint: string): Authentication {
   connectAuthEmulator(auth, endpoint, { disableWarnings: true });
 
   let current: Session = { kind: 'loading', generation: 0 };
+  let registeringEmail: string | undefined;
   const listeners = new Set<() => void>();
   const verificationSentAt = new Map<string, number>();
   let refreshing: { user: User; result: Promise<void> } | undefined;
 
   function publish(user: User | null) {
-    const next = user?.email
-      ? { uid: user.uid, email: user.email, emailVerified: user.emailVerified }
-      : undefined;
     const prior = current.kind === 'account' ? current.account : undefined;
+    const newRegistration = Boolean(user?.email && (
+      user.email.toLowerCase() === registeringEmail || (prior?.uid === user.uid && prior.newRegistration)
+    ));
+    const next = user?.email
+      ? { uid: user.uid, email: user.email, emailVerified: user.emailVerified, ...(newRegistration ? { newRegistration: true as const } : {}) }
+      : undefined;
     if (
       current.kind !== 'loading' &&
       prior?.uid === next?.uid &&
       prior?.email === next?.email &&
-      prior?.emailVerified === next?.emailVerified
+      prior?.emailVerified === next?.emailVerified &&
+      prior?.newRegistration === next?.newRegistration
     )
       return;
     const generation =
@@ -133,8 +138,16 @@ export function createEmulatorAuthentication(endpoint: string): Authentication {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     },
     async register(email, password, language) {
-      const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      if (credential.user === auth.currentUser) await sendVerification(language);
+      registeringEmail = email.trim().toLowerCase();
+      try {
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (credential.user === auth.currentUser) {
+          publish(credential.user);
+          await sendVerification(language);
+        }
+      } finally {
+        registeringEmail = undefined;
+      }
     },
     async requestPasswordReset(email, language) {
       auth.languageCode = language;

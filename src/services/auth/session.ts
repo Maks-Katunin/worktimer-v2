@@ -2,6 +2,7 @@ export type Account = {
   uid: string;
   email: string;
   emailVerified: boolean;
+  newRegistration?: true;
 };
 
 export type Session =

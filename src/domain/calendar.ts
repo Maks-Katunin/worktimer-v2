@@ -1,6 +1,16 @@
 import { Temporal } from '@js-temporal/polyfill';
 import type { DurationFormat, LocalTime, WeekStart } from './types';
 
+export type CalendarPeriod = 'week' | 'month' | 'year';
+
+export function isCalendarPeriod(value: string | null): value is CalendarPeriod {
+  return value === 'week' || value === 'month' || value === 'year';
+}
+
+export function deviceTimezone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
 export type Period = 'day' | 'week' | 'month' | 'year' | 'custom' | 'all';
 export interface DateRange {
   from: string;
@@ -111,6 +121,28 @@ export function periodRange(
     from: date.with({ month: 1, day: 1 }).toString(),
     to: date.with({ month: 12, day: 31 }).toString(),
   };
+}
+
+export function calendarRange(
+  period: CalendarPeriod,
+  anchor: string,
+  weekStart: WeekStart,
+): DateRange {
+  return periodRange(period, anchor, weekStart, { from: anchor, to: anchor })!;
+}
+
+export function chartPeriods(period: CalendarPeriod, range: DateRange, weekStart: WeekStart) {
+  const buckets: DateRange[] = [];
+  for (let from = range.from; from <= range.to;) {
+    const to =
+      period === 'week'
+        ? from
+        : calendarRange(period === 'month' ? 'week' : 'month', from, weekStart).to;
+    buckets.push({ from, to: to < range.to ? to : range.to });
+    if (to >= range.to) break;
+    from = addDays(to, 1);
+  }
+  return buckets;
 }
 
 export function movePeriod(period: Period, anchor: string, direction: -1 | 1, custom: DateRange) {

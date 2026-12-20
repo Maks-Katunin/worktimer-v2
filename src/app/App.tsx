@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
@@ -9,10 +9,18 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { formatDate, nowInZone, validDate } from '../domain/calendar';
+import {
+  formatDate,
+  isCalendarPeriod,
+  nowInZone,
+  validDate,
+  type CalendarPeriod,
+} from '../domain/calendar';
 import { PERSONAL, type EntryDraft, type EntryRecord, type UserPreferences } from '../domain/types';
 import { selectStartPage } from '../domain/startPage';
 import { Teams } from '../features/teams/Teams';
+import { Dialog } from '../components/Dialog';
+import type { LocalProfile, ProfileDetails } from '../domain/profile';
 import { Feedback } from '../components/Feedback';
 import { Dashboard } from '../features/dashboard/Dashboard';
 import { draftForRecord } from '../services/workEntries';
@@ -50,15 +58,17 @@ const EntryDetails = lazy(() =>
 const AuthDialog = lazy(() =>
   import('../features/auth/AuthDialog').then(({ AuthDialog }) => ({ default: AuthDialog })),
 );
-const AccountDialog = lazy(() =>
-  import('../features/auth/AccountDialog').then(({ AccountDialog }) => ({
-    default: AccountDialog,
-  })),
+const Avatar = lazy(() =>
+  import('../features/profile/Avatar').then(({ Avatar }) => ({ default: Avatar })),
+);
+const ProfilePage = lazy(() =>
+  import('../features/profile/ProfilePage').then(({ ProfilePage }) => ({ default: ProfilePage })),
 );
 
 type AccountProps = { auth?: Authentication; account?: Account; authUnavailable?: string };
 
-type Page = 'home' | 'journal' | 'statistics' | 'teams';
+type Page = 'home' | 'journal' | 'statistics' | 'teams' | 'profile';
+export type CalendarSelection = { period: CalendarPeriod; anchor: string };
 const navigation = [
   { page: 'home', href: '#/', icon: House, feature: 'context.personal' },
   { page: 'journal', href: '#/journal', icon: BookOpen, feature: 'journal.personal' },
@@ -96,7 +106,21 @@ export function App(props: AccountProps) {
 
 function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   const { t, i18n } = useTranslation();
-  const { entries, preferences, workEntries, changesChannel } = useWorkspace();
+  const {
+    entries,
+    preferences,
+    profile: profileRepository,
+    workEntries,
+    changesChannel,
+  } = useWorkspace();
+  const [profile, setProfile] = useState<LocalProfile>();
+  const [profileError, setProfileError] = useState(false);
+  const [personalize, setPersonalize] = useState(false);
+  const invitation = useRef<Promise<boolean>>(undefined);
+  const draftGuard = useRef<() => boolean>(undefined);
+  const installGuard = useCallback((guard?: () => boolean) => {
+    draftGuard.current = guard;
+  }, []);
   const [accountOpen, setAccountOpen] = useState(false);
   const openAccount =
     auth && isFeatureAvailable('account.signIn', authenticationFeatures)
@@ -108,9 +132,17 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   const [hash, setHash] = useState(() => window.location.hash);
   const [startPage, setStartPage] = useState<Page>('home');
   const [path, query] = hash.split('?');
-  const page = visibleNavigation.find(({ href }) => href === path)?.page ?? startPage;
-  const week = new URLSearchParams(query).get('week');
-  const weekAnchor = page === 'statistics' && week && validDate(week) ? week : undefined;
+  const page =
+    path === '#/profile'
+      ? 'profile'
+      : (visibleNavigation.find(({ href }) => href === path)?.page ?? startPage);
+  const params = new URLSearchParams(query);
+  const week = params.get('week');
+  const period = params.get('period') ?? (week ? 'week' : null);
+  const anchor = params.get('date') ?? week;
+  const calendar =
+    isCalendarPeriod(period) && anchor && validDate(anchor) ? { period, anchor } : undefined;
+  const title = page === 'profile' ? t('profile.title') : t(`nav.${page}`);
   const [revision, setRevision] = useState(0);
   const [editor, setEditor] = useState<{ initial: EntryDraft; record?: EntryRecord }>();
   const [details, setDetails] = useState<EntryRecord>();
@@ -141,15 +173,66 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
     };
   }, [attempt, entries, i18n, preferences]);
   useEffect(() => {
-    const onRoute = () => setHash(window.location.hash);
+    if (!profileRepository) return;
+    let active = true;
+    void profileRepository.get().then(
+      (value) => {
+        if (active) {
+          setProfile(value);
+          setProfileError(false);
+        }
+      },
+      () => {
+        if (active) setProfileError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt, profileRepository, revision]);
+
+  useEffect(() => {
+    if (!account?.newRegistration || !profileRepository) return;
+    let active = true;
+    invitation.current ??= profileRepository.claimPersonalization();
+    void invitation.current.then(
+      (claimed) => {
+        if (active && claimed) setPersonalize(true);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [account?.newRegistration, profileRepository]);
+
+  async function saveProfile(changes: Partial<ProfileDetails>) {
+    if (!profileRepository) return;
+    setProfile(await profileRepository.save(changes));
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel(changesChannel);
+      channel.postMessage('profile.update');
+      channel.close();
+    }
+  }
+
+  useEffect(() => {
+    const onRoute = () => {
+      const next = window.location.hash;
+      if (draftGuard.current && !draftGuard.current()) {
+        window.history.pushState(null, '', hash || '#/');
+        return;
+      }
+      setHash(next);
+    };
     window.addEventListener('hashchange', onRoute);
     return () => window.removeEventListener('hashchange', onRoute);
-  }, []);
+  }, [hash]);
   useEffect(() => {
     document.documentElement.lang = i18n.language;
     document.documentElement.dataset.theme = settings?.theme ?? 'system';
-    document.title = page === 'home' ? t('app.title') : `${t(`nav.${page}`)} · ${t('app.title')}`;
-  }, [i18n.language, page, settings?.theme, t]);
+    document.title = page === 'home' ? t('app.title') : `${title} · ${t('app.title')}`;
+  }, [i18n.language, page, settings?.theme, t, title]);
   useEffect(() => {
     if (previousPage.current !== page) {
       previousPage.current = page;
@@ -197,6 +280,10 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
     }
   }
 
+  const openProfile = () => {
+    window.location.hash = '#/profile';
+  };
+  const brandAction = account ? openProfile : openAccount;
   const add = isFeatureAvailable('workEntry.write', localFeatures)
     ? () => void openEntry('edit')
     : undefined;
@@ -216,7 +303,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
         {t('app.skip')}
       </a>
       <aside className="sidebar">
-        <WorkspaceBrand account={account} onOpen={openAccount} />
+        <WorkspaceBrand account={account} profile={profile} onOpen={brandAction} />
         <nav className="navigation" aria-label={t('nav.main')}>
           {visibleNavigation.map(({ page: item, href, icon: Icon }) => (
             <a
@@ -237,7 +324,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <WorkspaceBrand account={account} onOpen={openAccount} mobile />
+          <WorkspaceBrand account={account} profile={profile} onOpen={brandAction} mobile />
           {settings && <TopDate key={settings.timezone} timezone={settings.timezone} />}
           <button
             className="settings-trigger"
@@ -264,18 +351,55 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
           )}
           {settings ? (
             <Suspense fallback={<Feedback state="loading" retry={() => undefined} />}>
-              <PageContent
-                key={`${page}:${settings.timezone}:${weekAnchor ?? ''}`}
-                page={page}
-                weekAnchor={weekAnchor}
-                preferences={settings}
-                revision={revision}
-                onAdd={add}
-                onEdit={edit}
-                onView={view}
-                signedIn={Boolean(account)}
-                onSignIn={account ? undefined : openAccount}
-              />
+              {page === 'profile' ? (
+                account && auth ? (
+                  profile ? (
+                    <ProfilePage
+                      account={account}
+                      auth={auth}
+                      profile={profile}
+                      timezone={settings.timezone}
+                      onSave={saveProfile}
+                      installGuard={installGuard}
+                      onSignedOut={() => {
+                        window.location.hash = '#/';
+                      }}
+                    />
+                  ) : (
+                    <Feedback
+                      state={profileError ? 'error' : 'loading'}
+                      retry={() => setAttempt((value) => value + 1)}
+                    />
+                  )
+                ) : (
+                  <section className="panel profile-card">
+                    <h1>{t('profile.title')}</h1>
+                    <p>{t('profile.signIn')}</p>
+                    {openAccount && (
+                      <button
+                        type="button"
+                        className="button button--primary"
+                        onClick={openAccount}
+                      >
+                        {t('auth.signIn')}
+                      </button>
+                    )}
+                  </section>
+                )
+              ) : (
+                <PageContent
+                  key={`${page}:${settings.timezone}:${calendar?.period ?? ''}:${calendar?.anchor ?? ''}`}
+                  page={page}
+                  calendar={calendar}
+                  preferences={settings}
+                  revision={revision}
+                  onAdd={add}
+                  onEdit={edit}
+                  onView={view}
+                  signedIn={Boolean(account)}
+                  onSignIn={account ? undefined : openAccount}
+                />
+              )}
             </Suspense>
           ) : (
             <Feedback
@@ -289,13 +413,35 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
         </main>
       </div>
       <Suspense fallback={null}>
-        {accountOpen &&
-          auth &&
-          (account ? (
-            <AccountDialog auth={auth} account={account} onClose={() => setAccountOpen(false)} />
-          ) : (
-            <AuthDialog auth={auth} onClose={() => setAccountOpen(false)} />
-          ))}
+        {accountOpen && auth && !account && (
+          <AuthDialog auth={auth} onClose={() => setAccountOpen(false)} />
+        )}
+        {personalize && account && (
+          <Dialog compact title={t('profile.welcome')} onClose={() => setPersonalize(false)}>
+            <div className="dialog-body">
+              <p>{t('profile.invitation')}</p>
+            </div>
+            <div className="dialog-footer">
+              <button
+                type="button"
+                className="button button--outline"
+                onClick={() => setPersonalize(false)}
+              >
+                {t('profile.later')}
+              </button>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => {
+                  setPersonalize(false);
+                  openProfile();
+                }}
+              >
+                {t('profile.customize')}
+              </button>
+            </div>
+          </Dialog>
+        )}
         {details && settings && (
           <EntryDetails
             record={details}
@@ -339,21 +485,32 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
 
 function WorkspaceBrand({
   account,
+  profile,
   onOpen,
   mobile,
 }: {
   account?: Account;
+  profile?: LocalProfile;
   onOpen?: () => void;
   mobile?: boolean;
 }) {
   const { t } = useTranslation();
   const className = mobile ? 'brand mobile-brand' : 'brand';
+  const label = account ? profile?.details.firstName || t('profile.title') : t('app.name');
   const content = (
     <>
-      <span className="brand-mark">
-        <Clock3 size={mobile ? 20 : 24} strokeWidth={2.3} />
+      {account ? (
+        <Suspense fallback={<span className="brand-mark" aria-hidden="true" />}>
+          <Avatar name={profile?.details.firstName} choice={profile?.details.avatar} />
+        </Suspense>
+      ) : (
+        <span className="brand-mark">
+          <Clock3 size={mobile ? 20 : 24} strokeWidth={2.3} aria-hidden="true" />
+        </span>
+      )}
+      <span className="brand-name" dir="auto" title={label}>
+        {label}
       </span>
-      <span>{t(account ? 'auth.profile' : 'app.name')}</span>
     </>
   );
   return onOpen ? (
@@ -361,7 +518,7 @@ function WorkspaceBrand({
       type="button"
       className={className}
       onClick={onOpen}
-      aria-label={t(account ? 'auth.profile' : 'auth.account')}
+      aria-label={account ? label : t('auth.account')}
     >
       {content}
     </button>
@@ -387,7 +544,7 @@ function TopDate({ timezone }: { timezone: string }) {
 
 function PageContent({
   page,
-  weekAnchor,
+  calendar,
   preferences,
   revision,
   onAdd,
@@ -396,8 +553,8 @@ function PageContent({
   signedIn,
   onSignIn,
 }: {
-  page: Page;
-  weekAnchor?: string;
+  page: Exclude<Page, 'profile'>;
+  calendar?: CalendarSelection;
   preferences: UserPreferences;
   revision: number;
   onAdd?: () => void;
@@ -408,8 +565,8 @@ function PageContent({
 }) {
   const today = useToday(preferences.timezone);
   const props = { preferences, today, revision, onAdd, onEdit, onView };
-  if (page === 'journal') return <Journal {...props} />;
-  if (page === 'statistics') return <StatisticsPage {...props} weekAnchor={weekAnchor} />;
+  if (page === 'journal') return <Journal {...props} calendar={calendar} />;
+  if (page === 'statistics') return <StatisticsPage {...props} calendar={calendar} />;
   if (page === 'teams') return <Teams signedIn={signedIn} onSignIn={onSignIn} />;
-  return <Dashboard {...props} />;
+  return <Dashboard {...props} calendar={calendar} />;
 }

@@ -1,5 +1,6 @@
-import { openDB, type DBSchema, type IDBPTransaction, type StoreNames } from 'idb';
-import type { DateRange } from '../domain/calendar';
+import { openDB, unwrap, type DBSchema, type IDBPTransaction, type StoreNames } from 'idb';
+import { deviceTimezone, type DateRange } from '../domain/calendar';
+import { emptyProfile, type LocalProfile } from '../domain/profile';
 import {
   contextKey,
   INITIAL_RULE,
@@ -10,7 +11,12 @@ import {
   type WorkBreak,
   type WorkEntry,
 } from '../domain/types';
-import { RevisionConflict, type EntryRepository, type PreferencesRepository } from './contracts';
+import {
+  RevisionConflict,
+  type EntryRepository,
+  type PreferencesRepository,
+  type ProfileRepository,
+} from './contracts';
 import { accountPreferences, pendingOperation, type PendingOperation } from './outbox';
 
 const guestDatabaseName = 'worktimer-v2-local';
@@ -29,6 +35,7 @@ interface WorkTimerDb extends DBSchema {
   notes: { key: string; value: Note; indexes: { byEntry: string } };
   userPreferences: { key: string; value: UserPreferences };
   contextPreferences: { key: string; value: ContextPreferences };
+  localProfile: { key: string; value: LocalProfile };
   outbox: { key: number; value: PendingOperation };
 }
 
@@ -60,13 +67,47 @@ async function migrateV1(
   }
 }
 
+function copyV4Profile(
+  transaction: IDBPTransaction<WorkTimerDb, ArrayLike<StoreNames<WorkTimerDb>>, 'versionchange'>,
+  uid: string,
+) {
+  const legacy = unwrap(transaction);
+  const stores = ['profile', 'profiles'].filter((name) => legacy.objectStoreNames.contains(name));
+  const candidates: LocalProfile[] = [];
+  for (const [index, name] of stores.entries()) {
+    const read = legacy.objectStore(name).getAll();
+    read.onsuccess = () => {
+      for (const value of read.result as (LocalProfile & { uid?: string; userId?: string })[]) {
+        if (
+          value &&
+          Number.isInteger(value.revision) &&
+          value.revision >= 0 &&
+          value.details &&
+          typeof value.details === 'object' &&
+          !Array.isArray(value.details) &&
+          (value.uid === undefined || value.uid === uid) &&
+          (value.userId === undefined || value.userId === uid)
+        )
+          candidates.push(value);
+      }
+      // Requests complete in order. Keep ambiguous legacy records untouched.
+      if (index === stores.length - 1 && candidates.length === 1)
+        void transaction
+          .objectStore('localProfile')
+          .put(candidates[0], 'local')
+          .catch(() => undefined);
+    };
+  }
+}
+
 function initialPreferences(): UserPreferences {
   return {
     language: navigator.languages?.[0]?.toLowerCase().split('-')[0] === 'ru' ? 'ru' : 'en',
     theme: 'system',
     durationFormat: 'hoursMinutes',
     weekStart: 1,
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    timezone: deviceTimezone(),
+    timezoneMode: 'device',
     rule: INITIAL_RULE,
   };
 }
@@ -78,11 +119,16 @@ export function createLocalRepositories(
 ): {
   entries: EntryRepository;
   preferences: PreferencesRepository;
+  profile?: ProfileRepository;
   listPending: () => Promise<PendingOperation[]>;
   countPending: () => Promise<number>;
 } {
-  const database = openDB<WorkTimerDb>(databaseName, accountUid ? 3 : 2, {
+  const database = openDB<WorkTimerDb>(databaseName, accountUid ? 5 : 2, {
     upgrade(db, oldVersion, _newVersion, transaction) {
+      if (accountUid && !db.objectStoreNames.contains('localProfile')) {
+        db.createObjectStore('localProfile');
+        if (oldVersion === 4) copyV4Profile(transaction, accountUid);
+      }
       if (accountUid && oldVersion < 3)
         db.createObjectStore('outbox', { keyPath: 'sequence', autoIncrement: true });
       if (oldVersion === 1) {
@@ -113,7 +159,54 @@ export function createLocalRepositories(
     },
   });
 
+  const profile: ProfileRepository | undefined = accountUid
+    ? {
+        async get() {
+          return (await (await database).get('localProfile', 'local')) ?? emptyProfile;
+        },
+        async save(changes) {
+          const tx = (await database).transaction(['localProfile', 'outbox'], 'readwrite');
+          const store = tx.objectStore('localProfile');
+          const current = (await store.get('local')) ?? emptyProfile;
+          const details = { ...current.details, ...changes };
+          for (const field of Object.keys(changes) as (keyof typeof changes)[]) {
+            if (details[field] === undefined) delete details[field];
+          }
+          if (JSON.stringify(details) === JSON.stringify(current.details)) {
+            await tx.done;
+            return current;
+          }
+          const updated = { ...current, details, revision: current.revision + 1 };
+          await Promise.all([
+            store.put(updated, 'local'),
+            tx.objectStore('outbox').add(
+              pendingOperation(accountUid, {
+                kind: 'profile.update',
+                revision: updated.revision,
+              }),
+            ),
+            tx.done,
+          ]);
+          return updated;
+        },
+        async claimPersonalization() {
+          const tx = (await database).transaction('localProfile', 'readwrite');
+          const current = (await tx.store.get('local')) ?? emptyProfile;
+          if (current.personalizationOffered) {
+            await tx.done;
+            return false;
+          }
+          await Promise.all([
+            tx.store.put({ ...current, personalizationOffered: true }, 'local'),
+            tx.done,
+          ]);
+          return true;
+        },
+      }
+    : undefined;
+
   return {
+    profile,
     async listPending() {
       return accountUid ? (await database).getAll('outbox') : [];
     },

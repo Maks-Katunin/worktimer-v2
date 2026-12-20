@@ -83,10 +83,10 @@ export function EntryList({
   );
 }
 
-export function JournalLink() {
+export function JournalLink({ href = '#/journal' }: { href?: string }) {
   const { t } = useTranslation();
   return (
-    <a className="text-link" href="#/journal">
+    <a className="text-link" href={href}>
       {t('action.viewJournal')}
       <ArrowUpRight size={16} aria-hidden="true" />
     </a>

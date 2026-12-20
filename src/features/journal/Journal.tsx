@@ -1,3 +1,4 @@
+import type { CalendarSelection } from '../../app/App';
 import { useMemo, useState } from 'react';
 import { ClipboardList, Plus, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +16,7 @@ const pageSize = 12;
 export function Journal({
   preferences,
   today,
+  calendar,
   revision,
   onAdd,
   onEdit,
@@ -22,6 +24,7 @@ export function Journal({
 }: {
   preferences: UserPreferences;
   today: string;
+  calendar?: CalendarSelection;
   revision: number;
   onAdd?: () => void;
   onEdit: (id: string) => void;
@@ -30,7 +33,12 @@ export function Journal({
   const { t, i18n } = useTranslation();
   const [query, setQuery] = useState('');
   const [pagination, setPagination] = useState({ key: '', page: 1 });
-  const period = usePeriod(today, preferences.weekStart, 'all');
+  const period = usePeriod(
+    today,
+    preferences.weekStart,
+    calendar?.period ?? 'all',
+    calendar?.anchor,
+  );
   const { result, retry } = useRecords(period.range, revision, period.valid);
   const records = useMemo(
     () =>

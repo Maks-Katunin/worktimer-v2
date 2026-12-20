@@ -1,3 +1,4 @@
+import type { LocalProfile, ProfileDetails } from '../domain/profile';
 import type { DateRange } from '../domain/calendar';
 import type {
   Context,
@@ -16,6 +17,12 @@ export interface EntryRepository {
     defaults?: ContextPreferences,
   ): Promise<boolean>;
   archive(id: string, expectedRevision: number, archivedAt: string): Promise<void>;
+}
+
+export interface ProfileRepository {
+  get(): Promise<LocalProfile>;
+  save(changes: Partial<ProfileDetails>): Promise<LocalProfile>;
+  claimPersonalization(): Promise<boolean>;
 }
 
 export interface PreferencesRepository {

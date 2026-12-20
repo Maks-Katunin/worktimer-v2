@@ -1,20 +1,22 @@
 import type { EntryRecord, UserPreferences } from '../domain/types';
 
-export type AccountPreferences = Omit<UserPreferences, 'language' | 'theme'>;
+export type AccountPreferences = Pick<UserPreferences, 'durationFormat' | 'weekStart' | 'rule'> & {
+  timezone?: string;
+};
 
 export function accountPreferences({
   durationFormat,
   weekStart,
-  timezone,
   rule,
 }: UserPreferences): AccountPreferences {
-  return { durationFormat, weekStart, timezone, rule };
+  return { durationFormat, weekStart, rule };
 }
 
 type Operation =
   | { kind: 'entry.save'; record: EntryRecord; expectedRevision: number }
   | { kind: 'entry.archive'; entryId: string; expectedRevision: number; archivedAt: string }
-  | { kind: 'preferences.update'; value: AccountPreferences };
+  | { kind: 'preferences.update'; value: AccountPreferences }
+  | { kind: 'profile.update'; revision: number };
 
 export type PendingOperation = Operation & {
   sequence?: number;

@@ -1,6 +1,9 @@
 import type en from './en';
 
+import profile from './profile.ru';
+
 export default {
+  profile,
   app: {
     name: 'WorkTimer',
     title: 'WorkTimer 2.0',
@@ -76,14 +79,10 @@ export default {
   home: {
     title: 'Обзор работы',
     summary: 'Рабочее время',
-    week: 'Эта неделя',
-    month: 'Этот месяц',
-    year: 'Этот год',
-    recent: 'Последние смены',
-    pattern: 'Эта неделя по дням',
-    patternEmpty: 'Здесь появятся часы за каждый день недели.',
-    emptyTitle: 'Пока нет смен',
-    emptyBody: 'Добавьте рабочий день, чтобы начать вести журнал.',
+    recent: 'Смены за период',
+    pattern: 'Рабочее время за период',
+    patternEmpty: 'Часы появятся после добавления смен.',
+    emptyTitle: 'За этот период смен нет',
   },
   journal: {
     title: 'Рабочий журнал',
@@ -197,7 +196,8 @@ export default {
     weekStart: 'Первый день недели',
     monday: 'Понедельник',
     sunday: 'Воскресенье',
-    timezone: 'Личный часовой пояс',
+    timezone: 'Часовой пояс',
+    deviceTimezone: 'Использовать часовой пояс устройства',
     rounding: 'Округление рабочего времени',
     none: 'Без округления',
     nearest: 'До ближайших 15 минут',

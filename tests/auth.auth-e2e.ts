@@ -8,6 +8,12 @@ const changed = 'worktimer-demo-password-B2';
 const emailAddress = () => `test-${crypto.randomUUID()}@example.test`;
 const accountButton = (page: Page) => page.getByRole('button', { name: /^(Account|My profile)$/ });
 const accountDialog = (page: Page) => page.getByRole('dialog', { name: 'Account', exact: true });
+const accountSecurity = (page: Page) => page.getByRole('region', { name: 'Account and security' });
+const signOutDialog = (page: Page) => page.getByRole('dialog', { name: 'Sign out', exact: true });
+
+async function dismissInvitation(page: Page, label = 'Later') {
+  await page.getByRole('button', { name: label, exact: true }).click();
+}
 
 async function authenticate(
   page: Page,
@@ -23,6 +29,7 @@ async function authenticate(
   await dialog.getByLabel('Password', { exact: true }).fill(secret);
   await dialog.locator('button[type=submit]').click();
   await expect(dialog).toBeHidden();
+  if (mode === 'Create account') await dismissInvitation(page);
   await expect(page.getByRole('heading', { name: 'Work overview' })).toBeVisible();
 }
 
@@ -37,13 +44,13 @@ async function saveShift(page: Page, note: string) {
 
 async function signOut(page: Page, pending = false) {
   await accountButton(page).click();
-  const dialog = accountDialog(page);
-  await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await accountSecurity(page).getByRole('button', { name: 'Sign out', exact: true }).click();
   if (pending) {
+    const dialog = signOutDialog(page);
     await expect(dialog.getByText(/Your shifts and pending changes stay/)).toBeVisible();
     await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
   }
-  await expect(dialog).toBeHidden();
+  await expect(accountSecurity(page)).toBeHidden();
 }
 
 async function findCode(request: APIRequestContext, email: string, requestType: string) {
@@ -87,20 +94,20 @@ test('registration keeps local work available and verification is picked up on r
   await saveShift(page, 'Unverified local shift');
   const code = await findCode(request, email, 'VERIFY_EMAIL');
   await accountButton(page).click();
-  await expect(accountDialog(page).getByText(/Verify your email/)).toBeVisible();
-  await accountDialog(page).getByRole('button', { name: 'Resend verification email' }).click();
-  await expect(accountDialog(page).getByRole('alert')).toHaveText(
+  await expect(accountSecurity(page).getByText(/Verify your email/)).toBeVisible();
+  await accountSecurity(page).getByRole('button', { name: 'Resend verification email' }).click();
+  await expect(accountSecurity(page).getByRole('alert')).toHaveText(
     'Please wait before trying again.',
   );
   await applyCode(request, 'update', { oobCode: code });
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(accountDialog(page).getByText(/Email verified/)).toBeVisible();
-  await expect(accountDialog(page).getByRole('alert')).toHaveCount(0);
-  await accountDialog(page).getByRole('button', { name: 'Close' }).click();
+  await expect(accountSecurity(page).getByText(/Email verified/)).toBeVisible();
+  await expect(accountSecurity(page).getByRole('alert')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await page.reload();
   await expect(page.getByText('Unverified local shift', { exact: true })).toBeVisible();
   await accountButton(page).click();
-  await expect(accountDialog(page).getByText(/Email verified/)).toBeVisible();
+  await expect(accountSecurity(page).getByText(/Email verified/)).toBeVisible();
 });
 
 test('offline reload and offline sign-out keep guest and two accounts separate', async ({
@@ -124,8 +131,8 @@ test('offline reload and offline sign-out keep guest and two accounts separate',
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
   await saveShift(page, 'Account A offline shift');
   await accountButton(page).click();
-  const dialog = accountDialog(page);
-  await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const dialog = signOutDialog(page);
+  await accountSecurity(page).getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(dialog.getByText('Pending changes: 2.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByText('Guest shift', { exact: true })).toBeVisible();
@@ -143,7 +150,7 @@ test('offline reload and offline sign-out keep guest and two accounts separate',
   await expect(page.getByText('Account A offline shift', { exact: true })).toBeVisible();
   await expect(page.getByText('Account B shift', { exact: true })).toHaveCount(0);
   await accountButton(page).click();
-  await dialog.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await accountSecurity(page).getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(dialog.getByText('Pending changes: 2.')).toBeVisible();
 });
 
@@ -171,30 +178,30 @@ test('password reset conceals account existence and password change reauthentica
 
   await authenticate(page, 'Sign in', email, changed);
   await accountButton(page).click();
-  await dialog.getByRole('button', { name: 'Change password' }).click();
-  const currentField = dialog.getByLabel('Current password', { exact: true });
-  const newField = dialog.getByLabel('New password', { exact: true });
+  await accountSecurity(page).getByRole('button', { name: 'Change password' }).click();
+  const passwordDialog = page.getByRole('dialog', { name: 'Change password' });
+  const currentField = passwordDialog.getByLabel('Current password', { exact: true });
+  const newField = passwordDialog.getByLabel('New password', { exact: true });
   await currentField.fill(changed);
   await newField.fill(password);
   await expect(currentField).toHaveAttribute('type', 'password');
   await expect(newField).toHaveAttribute('type', 'password');
-  await dialog.getByRole('button', { name: 'Show current password' }).click();
+  await passwordDialog.getByRole('button', { name: 'Show current password' }).click();
   await expect(currentField).toHaveAttribute('type', 'text');
   await expect(newField).toHaveAttribute('type', 'password');
-  await dialog.getByRole('button', { name: 'Show new password' }).click();
+  await passwordDialog.getByRole('button', { name: 'Show new password' }).click();
   await expect(newField).toHaveAttribute('type', 'text');
-  await dialog.getByRole('button', { name: 'Hide new password' }).click();
-  await dialog.getByRole('button', { name: 'Hide current password' }).click();
+  await passwordDialog.getByRole('button', { name: 'Hide new password' }).click();
+  await passwordDialog.getByRole('button', { name: 'Hide current password' }).click();
   await expect(currentField).toHaveValue(changed);
   await expect(newField).toHaveValue(password);
-  await dialog.locator('button[type=submit]').click();
-  await expect(dialog.getByRole('status')).toHaveText('Password changed.');
-  await dialog.getByRole('button', { name: 'Change password' }).click();
-  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await passwordDialog.locator('button[type=submit]').click();
+  await expect(accountSecurity(page).getByRole('status')).toHaveText('Password changed.');
+  await accountSecurity(page).getByRole('button', { name: 'Change password' }).click();
+  await expect(passwordDialog.getByRole('status')).toHaveCount(0);
   await expect(currentField).toHaveAttribute('type', 'password');
   await expect(newField).toHaveAttribute('type', 'password');
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await passwordDialog.getByRole('button', { name: 'Cancel' }).click();
   await signOut(page);
   await authenticate(page, 'Sign in', email);
 });
@@ -230,7 +237,7 @@ test('tabs share session changes but a separate device signs in independently', 
   await otherTab.goto(page.url());
   await authenticate(page, 'Create account', email);
   await accountButton(otherTab).click();
-  await expect(accountDialog(otherTab).getByText(email, { exact: true })).toBeVisible();
+  await expect(accountSecurity(otherTab).getByText(email, { exact: true })).toBeVisible();
 
   const device = await browser.newContext();
   try {
@@ -238,9 +245,9 @@ test('tabs share session changes but a separate device signs in independently', 
     await otherDevice.goto(page.url());
     await authenticate(otherDevice, 'Sign in', email);
     await signOut(page);
-    await expect(accountDialog(otherTab)).toBeHidden();
+    await expect(accountSecurity(otherTab)).toBeHidden();
     await accountButton(otherDevice).click();
-    await expect(accountDialog(otherDevice).getByText(email, { exact: true })).toBeVisible();
+    await expect(accountSecurity(otherDevice).getByText(email, { exact: true })).toBeVisible();
   } finally {
     await device.close();
   }
@@ -291,6 +298,7 @@ test('both guest team actions open authentication and signed-in users see the te
   await dialog.getByLabel('Password', { exact: true }).fill(password);
   await dialog.locator('button[type=submit]').click();
   await expect(dialog).toBeHidden();
+  await dismissInvitation(page);
   await expect(page).toHaveURL(/#\/teams$/);
   await expect(
     page.getByText('Creating and joining teams will be available at a later stage.'),
@@ -302,7 +310,7 @@ test('both guest team actions open authentication and signed-in users see the te
   );
 });
 
-test('the resend notification disappears when verification changes in the open dialog', async ({
+test('the resend notification disappears when verification changes on the profile', async ({
   page,
   request,
 }) => {
@@ -312,14 +320,14 @@ test('the resend notification disappears when verification changes in the open d
   await findCode(request, email, 'VERIFY_EMAIL');
   await page.clock.setFixedTime(new Date(Date.now() + 61_000));
   await accountButton(page).click();
-  const dialog = accountDialog(page);
-  await dialog.getByRole('button', { name: 'Resend verification email' }).click();
-  await expect(dialog.getByRole('status')).toHaveText('Verification email sent.');
+  const security = accountSecurity(page);
+  await security.getByRole('button', { name: 'Resend verification email' }).click();
+  await expect(security.getByRole('status')).toHaveText('Verification email sent.');
   const code = await findCode(request, email, 'VERIFY_EMAIL');
   await applyCode(request, 'update', { oobCode: code });
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(dialog.getByText(/Email verified/)).toBeVisible();
-  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await expect(security.getByText(/Email verified/)).toBeVisible();
+  await expect(security.getByRole('status')).toHaveCount(0);
 });
 
 const passwordLayouts = [
@@ -402,6 +410,7 @@ for (const layout of passwordLayouts) {
       }
       await dialog.locator('button[type=submit]').click();
       await expect(dialog).toBeHidden();
+      await dismissInvitation(page, layout.locale.startsWith('ru') ? 'Позже' : 'Later');
       await expect(page.getByRole('button', { name: layout.profile, exact: true })).toHaveText(
         layout.profile,
       );
@@ -412,3 +421,142 @@ for (const layout of passwordLayouts) {
     });
   });
 }
+
+test('profile onboarding, editing, navigation, and same-UID offline recovery', async ({
+  page,
+  context,
+}) => {
+  const email = emailAddress();
+  await page.goto('./');
+  await accountButton(page).click();
+  const register = accountDialog(page);
+  await register.getByRole('button', { name: 'Create account', exact: true }).click();
+  await register.getByLabel('Email', { exact: true }).fill(email);
+  await register.getByLabel('Password', { exact: true }).fill(password);
+  await register.locator('button[type=submit]').click();
+  await page.getByRole('button', { name: 'Set up my profile' }).click();
+  await expect(page).toHaveURL(/#\/profile$/);
+  await page.getByRole('button', { name: 'Edit personal details' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit personal details' });
+  await editor.getByRole('textbox', { name: 'First name' }).fill('Лада');
+  await editor.getByRole('textbox', { name: 'Last name' }).fill('Example');
+  await editor.getByLabel('Date of birth').fill('2999-03-01');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor.getByRole('alert')).toBeVisible();
+  await editor.getByLabel('Date of birth').fill('2000-02-29');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Лада', exact: true }).locator('.brand-name'),
+  ).toHaveText('Лада');
+  await expect(page.locator('.personal-details time')).toHaveAttribute('datetime', '2000-02-29');
+  await page.reload();
+  await expect(page.getByRole('dialog', { name: 'Make WorkTimer yours' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Лада', exact: true })).toBeVisible();
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Work overview' })).toBeVisible();
+  await page.goForward();
+  await expect(accountSecurity(page)).toBeVisible();
+
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Edit personal details' }).click();
+  await editor.getByRole('textbox', { name: 'Last name' }).fill('Offline example');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  await accountSecurity(page).getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(signOutDialog(page).getByText('Pending changes: 2.')).toBeVisible();
+  await signOutDialog(page).getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(accountButton(page)).toHaveText('WorkTimer');
+  await expect(page.getByText('Offline example')).toHaveCount(0);
+
+  await context.setOffline(false);
+  await authenticate(page, 'Sign in', email);
+  await page.getByRole('button', { name: 'Лада', exact: true }).click();
+  await expect(page.getByText('Offline example', { exact: true })).toBeVisible();
+});
+
+test('landscape avatar dialog supports bilingual live search, keyboard upload and offline flags', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 760, height: 390 });
+  await page.goto('./');
+  await authenticate(page, 'Create account', emailAddress());
+  await accountButton(page).click();
+  await page.getByRole('button', { name: 'Change avatar' }).click();
+  const picker = page.getByRole('dialog', { name: 'Change avatar' });
+  const category = picker.getByRole('combobox', { name: 'Avatar categories' });
+  await category.selectOption('country');
+  const search = picker.getByRole('searchbox');
+  await search.pressSequentially('kyrg');
+  await expect(picker.getByRole('button', { name: 'Kyrgyzstan', exact: true })).toBeVisible();
+  await search.fill('кыр');
+  await expect(picker.getByRole('button', { name: 'Kyrgyzstan', exact: true })).toBeVisible();
+  await search.fill('GB');
+  await expect(picker.getByRole('button', { name: 'United Kingdom', exact: true })).toBeVisible();
+  await search.fill('');
+  const grid = picker.locator('.avatar-grid');
+  expect(await grid.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect(picker.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
+  await expect(picker.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
+
+  const upload = picker.getByRole('button', { name: 'Choose photo' });
+  await upload.focus();
+  await expect(upload).toBeFocused();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }),
+    upload.press('Enter'),
+  ]);
+  await chooser.setFiles({
+    name: 'unsupported.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg/>'),
+  });
+  await expect(picker.getByRole('alert')).toContainText('Choose a JPEG, PNG, or WebP image');
+
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 80;
+    canvas.height = 60;
+    const drawing = canvas.getContext('2d')!;
+    drawing.fillStyle = 'teal';
+    drawing.fillRect(0, 0, 80, 60);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await picker.locator('input[type=file]').setInputFiles({
+    name: 'synthetic.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
+  await expect(picker.getByRole('slider', { name: 'Zoom' })).toBeVisible();
+  await picker.getByRole('slider', { name: 'Zoom' }).press('ArrowRight');
+  await picker.getByRole('button', { name: 'Save', exact: true }).click();
+  const image = page.locator('.profile-identity img');
+  await expect(image).toHaveAttribute('src', /^data:image\/(webp|jpeg);base64,/);
+  await expect
+    .poll(() =>
+      image.evaluate((element: HTMLImageElement) => [element.naturalWidth, element.naturalHeight]),
+    )
+    .toEqual([256, 256]);
+
+  await page.getByRole('button', { name: 'Change avatar' }).click();
+  await category.selectOption('country');
+  await search.fill('KG');
+  await picker.getByRole('button', { name: 'Kyrgyzstan', exact: true }).click();
+  await picker.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+    .toBe(true);
+  await context.setOffline(true);
+  await page.reload();
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0);
+});

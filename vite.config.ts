@@ -18,6 +18,11 @@ function offlineShell(): Plugin {
         fileName: 'licenses/inter-OFL.txt',
         source: readFileSync(require.resolve('@fontsource-variable/inter/LICENSE')),
       });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/flag-icons-MIT.txt',
+        source: readFileSync(new URL('./node_modules/flag-icons/LICENSE', import.meta.url)),
+      });
       const files = Object.keys(bundle)
         .filter((path) => !path.endsWith('.map'))
         .sort();
@@ -28,7 +33,15 @@ function offlineShell(): Plugin {
       }
       hash.update(readFileSync(new URL('./public/favicon.svg', import.meta.url)));
       const cache = JSON.stringify(prefix + hash.digest('hex').slice(0, 16));
-      const paths = JSON.stringify([...files, 'favicon.svg']);
+      const flags = files.filter((path) => {
+        const asset = bundle[path];
+        return (
+          asset.type === 'asset' &&
+          asset.originalFileNames.some((name) => name.includes('flag-icons/flags/'))
+        );
+      });
+      const flagSet = new Set(flags);
+      const paths = JSON.stringify([...files.filter((path) => !flagSet.has(path)), 'favicon.svg']);
       this.emitFile({
         type: 'asset',
         fileName: 'offline.js',
@@ -38,6 +51,7 @@ const prefix = ${JSON.stringify(prefix)};
 const scope = new URL(self.registration.scope);
 const urls = ${paths}.map(path => new URL(path, scope).href);
 const assets = new Set(urls);
+const flags = new Set(${JSON.stringify(flags)}.map(path => new URL(path, scope).href));
 const index = new URL('index.html', scope).href;
 
 self.addEventListener('install', event => {
@@ -60,6 +74,14 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || url.origin !== scope.origin) return;
   if (request.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === new URL(index).pathname)) {
     event.respondWith(caches.open(version).then(async cache => (await cache.match(index)) ?? fetch(request)));
+  } else if (flags.has(url.href)) {
+    event.respondWith(caches.open('worktimer-v2-flag-assets').then(async cache => {
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response.clone()).catch(() => undefined);
+      return response;
+    }));
   } else if (assets.has(url.href)) {
     event.respondWith(caches.open(version).then(async cache => (await cache.match(url.href, { ignoreVary: true })) ?? fetch(request)));
   }

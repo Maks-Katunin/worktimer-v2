@@ -4,7 +4,7 @@ import { Dialog } from '../../components/Dialog';
 import type { CalculationRule, UserPreferences } from '../../domain/types';
 import { useWorkspace } from '../../app/dependencies';
 import { changePreferences } from '../../services/workEntries';
-import { formatDuration } from '../../domain/calendar';
+import { deviceTimezone, formatDuration } from '../../domain/calendar';
 
 type SettingsDraft = Omit<UserPreferences, 'rule'> & { rounding: CalculationRule['mode'] };
 
@@ -110,9 +110,19 @@ export function Settings({
             <label className="full-field">
               {t('settings.timezone')}
               <select
-                value={draft.timezone}
-                onChange={(event) => change('timezone', event.target.value)}
+                value={draft.timezoneMode === 'device' ? 'device' : draft.timezone}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setDraft((previous) => ({
+                    ...previous,
+                    timezone: value === 'device' ? deviceTimezone() : value,
+                    timezoneMode: value === 'device' ? 'device' : 'fixed',
+                  }));
+                }}
               >
+                <option value="device">
+                  {t('settings.deviceTimezone')} ({deviceTimezone()})
+                </option>
                 {timezones.map((timezone) => (
                   <option key={timezone} value={timezone}>
                     {timezone}

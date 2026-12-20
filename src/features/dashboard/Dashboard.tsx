@@ -1,46 +1,75 @@
 import { useState } from 'react';
-import { ArrowUpRight, CalendarDays, ClipboardList, Plus } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Plus,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
-  addDays,
   formatDate,
   formatDuration,
   formatRange,
-  periodRange,
+  calendarRange,
+  chartPeriods,
+  movePeriod,
+  type CalendarPeriod,
   type DateRange,
 } from '../../domain/calendar';
 import { calculateStatistics, dailyMinutes } from '../../domain/statistics';
-import type { UserPreferences, WorkEntry } from '../../domain/types';
+import type { UserPreferences, WeekStart, WorkEntry } from '../../domain/types';
 import { useRecords } from '../../app/useRecords';
 import { EntryList, JournalLink } from '../../components/EntryList';
 import { Feedback } from '../../components/Feedback';
 import { Summary } from '../../components/Summary';
 
-type HomePeriod = 'week' | 'month' | 'year';
+import type { CalendarSelection } from '../../app/App';
 
-function WeekChart({
+function PeriodChart({
   range,
+  period,
+  weekStart,
   today,
   items,
   format,
 }: {
   range: DateRange;
+  period: CalendarPeriod;
+  weekStart: WeekStart;
   today: string;
   items: WorkEntry[];
   format: UserPreferences['durationFormat'];
 }) {
   const { t, i18n } = useTranslation();
-  const daily = dailyMinutes(items);
-  const maximum = Math.max(1, ...daily.values());
+  const values = [...dailyMinutes(items)];
+  const buckets = chartPeriods(period, range, weekStart).map((bucket) => {
+    const minutes = values.reduce(
+      (total, [day, duration]) =>
+        day >= bucket.from && day <= bucket.to ? total + duration : total,
+      0,
+    );
+    return { ...bucket, minutes };
+  });
+  const maximum = Math.max(1, ...buckets.map(({ minutes }) => minutes));
   return (
     <>
-      <ol className="week-chart">
-        {Array.from({ length: 7 }, (_, index) => {
-          const date = addDays(range.from, index);
-          const minutes = daily.get(date) ?? 0;
+      <ol className={`week-chart week-chart--${period}`}>
+        {buckets.map(({ from, to, minutes }) => {
+          const label =
+            period === 'week'
+              ? formatDate(from, i18n.language, { weekday: 'short' })
+              : period === 'year'
+                ? formatDate(from, i18n.language, { month: 'short' })
+                : formatDate(from, i18n.language, { day: 'numeric' });
           const value = formatDuration(minutes, format, i18n.language);
           return (
-            <li key={date} className={date === today ? 'today' : undefined} title={value}>
+            <li
+              key={from}
+              className={from <= today && today <= to ? 'today' : undefined}
+              title={`${formatRange({ from, to }, i18n.language)} · ${value}`}
+            >
               <div aria-hidden="true" className="bar-track">
                 <div
                   className="bar-value"
@@ -48,15 +77,10 @@ function WeekChart({
                 />
               </div>
               <span className="day-code" aria-hidden="true">
-                {formatDate(date, i18n.language, { weekday: 'short' })}
+                {label}
               </span>
               <span className="sr-only">
-                {formatDate(date, i18n.language, {
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                })}{' '}
-                · {value}
+                {formatRange({ from, to }, i18n.language)} · {value}
               </span>
             </li>
           );
@@ -69,6 +93,7 @@ function WeekChart({
 
 export function Dashboard({
   preferences,
+  calendar,
   today,
   revision,
   onAdd,
@@ -76,6 +101,7 @@ export function Dashboard({
   onView,
 }: {
   preferences: UserPreferences;
+  calendar?: CalendarSelection;
   today: string;
   revision: number;
   onAdd?: () => void;
@@ -83,14 +109,27 @@ export function Dashboard({
   onView: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [period, setPeriod] = useState<HomePeriod>('week');
-  const todayRange = { from: today, to: today };
-  const weekRange = periodRange('week', today, preferences.weekStart, todayRange)!;
-  const range = periodRange(period, today, preferences.weekStart, todayRange)!;
+  const [period, setPeriod] = useState<CalendarPeriod>(calendar?.period ?? 'week');
+  const [selectedDate, setSelectedDate] = useState(calendar?.anchor);
+  const anchor = selectedDate ?? today;
+  const range = calendarRange(period, anchor, preferences.weekStart);
+  const current = calendarRange(period, today, preferences.weekStart);
   const summary = useRecords(range, revision);
-  const recent = useRecords(undefined, revision, true, 4);
-  const week = useRecords(weekRange, revision, period !== 'week');
-  const weekLoad = period === 'week' ? summary : week;
+  const ready = summary.result?.state === 'ready' ? summary.result.records : undefined;
+  const routeQuery = new URLSearchParams({ period, date: anchor });
+
+  function select(nextPeriod: CalendarPeriod, date?: string) {
+    const selected = date && date < today ? date : undefined;
+    setPeriod(nextPeriod);
+    setSelectedDate(selected);
+    const query = new URLSearchParams({ period: nextPeriod, date: selected ?? today });
+    window.history.replaceState(null, '', `#/?${query}`);
+  }
+
+  function move(direction: -1 | 1) {
+    const next = movePeriod(period, anchor, direction, range).anchor;
+    select(period, direction === 1 && next >= current.from ? undefined : next);
+  }
   const stats =
     summary.result?.state === 'ready'
       ? calculateStatistics(summary.result.records.map(({ entry }) => entry))
@@ -117,19 +156,41 @@ export function Dashboard({
               {formatRange(range, i18n.language)}
             </p>
           </div>
-          <label className="overview-period">
-            <span className="sr-only">{t('period.title')}</span>
-            <select
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as HomePeriod)}
-            >
-              {(['week', 'month', 'year'] as const).map((item) => (
-                <option key={item} value={item}>
-                  {t(`home.${item}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="overview-controls">
+            <div className="period-navigation">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('period.previous')}
+                disabled={range.from <= '0001-01-07'}
+                onClick={() => move(-1)}
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t('period.next')}
+                disabled={range.from >= current.from}
+                onClick={() => move(1)}
+              >
+                <ChevronRight size={20} />
+              </button>
+            </div>
+            <label className="overview-period">
+              <span className="sr-only">{t('period.title')}</span>
+              <select
+                value={period}
+                onChange={(event) => select(event.target.value as CalendarPeriod, selectedDate)}
+              >
+                {(['week', 'month', 'year'] as const).map((item) => (
+                  <option key={item} value={item}>
+                    {t(`period.${item}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
         {stats ? (
           <Summary stats={stats} format={preferences.durationFormat} />
@@ -144,12 +205,12 @@ export function Dashboard({
         <section className="panel recent-panel" aria-labelledby="recent-heading">
           <div className="section-heading">
             <h2 id="recent-heading">{t('home.recent')}</h2>
-            <JournalLink />
+            <JournalLink href={`#/journal?${routeQuery}`} />
           </div>
-          {recent.result?.state === 'ready' ? (
-            recent.result.records.length ? (
+          {ready ? (
+            ready.length ? (
               <EntryList
-                records={recent.result.records}
+                records={ready.slice(0, 4)}
                 format={preferences.durationFormat}
                 onEdit={onEdit}
                 onView={onView}
@@ -160,35 +221,36 @@ export function Dashboard({
                   <ClipboardList size={24} aria-hidden="true" />
                 </span>
                 <h3>{t('home.emptyTitle')}</h3>
-                <p>{t('home.emptyBody')}</p>
               </div>
             )
           ) : (
             <Feedback
-              state={recent.result?.state === 'error' ? 'error' : 'loading'}
-              retry={recent.retry}
+              state={summary.result?.state === 'error' ? 'error' : 'loading'}
+              retry={summary.retry}
             />
           )}
         </section>
         <section className="panel chart-panel" aria-labelledby="chart-heading">
           <h2 id="chart-heading">
-            <a className="chart-link" href={`#/statistics?week=${weekRange.from}`}>
+            <a className="chart-link" href={`#/statistics?${routeQuery}`}>
               {t('home.pattern')}
               <ArrowUpRight size={18} aria-hidden="true" />
             </a>
           </h2>
-          <p className="muted chart-range">{formatRange(weekRange, i18n.language)}</p>
-          {weekLoad.result?.state === 'ready' ? (
-            <WeekChart
-              range={weekRange}
+          <p className="muted chart-range">{formatRange(range, i18n.language)}</p>
+          {ready ? (
+            <PeriodChart
+              range={range}
+              period={period}
+              weekStart={preferences.weekStart}
               today={today}
-              items={weekLoad.result.records.map(({ entry }) => entry)}
+              items={ready.map(({ entry }) => entry)}
               format={preferences.durationFormat}
             />
           ) : (
             <Feedback
-              state={weekLoad.result?.state === 'error' ? 'error' : 'loading'}
-              retry={weekLoad.retry}
+              state={summary.result?.state === 'error' ? 'error' : 'loading'}
+              retry={summary.retry}
             />
           )}
         </section>
