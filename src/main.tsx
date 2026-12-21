@@ -31,7 +31,9 @@ createRoot(document.getElementById('root')!).render(
 );
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}offline.js`).catch(() => {
-    // IndexedDB remains usable when the browser blocks service workers.
-  });
+  void navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}offline.js`, { updateViaCache: 'none' })
+    .catch(() => {
+      // IndexedDB remains usable when the browser blocks service workers.
+    });
 }

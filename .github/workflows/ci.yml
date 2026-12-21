@@ -24,6 +24,13 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Check the Preview service worker at the root path
+        env:
+          WORKTIMER_PREVIEW_ORIGIN: https://worktimer-v2-preview.creamypivot16.chatgpt.site
+          WORKTIMER_PWA_BUILD: preview
+        run: |
+          npm run build:preview
+          npm run test:e2e -- tests/offline-shell.spec.ts
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -8,6 +8,7 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'dist-auth/**',
+      'dist-preview/**',
       'coverage/**',
       'playwright-report/**',
       'test-results/**',
@@ -16,6 +17,8 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  { files: ['pwa/offline-worker.js'], languageOptions: { globals: globals.serviceworker } },
+  { files: ['pwa/recover.js'], languageOptions: { globals: globals.browser } },
   {
     files: ['**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },
