@@ -24,17 +24,28 @@ export function usePeriod(
   const [custom, setCustom] = useState<DateRange>({ from: today, to: today });
   const range = periodRange(period, anchor, weekStart, custom);
   const valid = !range || validRange(range);
+  const currentPeriod = period === 'all' || period === 'custom' ? 'month' : period;
+  const currentRange = periodRange(currentPeriod, today, weekStart, custom);
+  const isCurrent =
+    period === currentPeriod &&
+    range?.from === currentRange?.from &&
+    range?.to === currentRange?.to;
   function move(direction: -1 | 1) {
     const next = movePeriod(period, anchor, direction, custom);
     setAnchor(next.anchor);
     setCustom(next.custom);
   }
-  return { period, setPeriod, range, valid, custom, setCustom, move };
+  function goToCurrent() {
+    setPeriod(currentPeriod);
+    setAnchor(today);
+  }
+  return { period, setPeriod, range, valid, custom, setCustom, move, isCurrent, goToCurrent };
 }
 
 export function PeriodPicker({ value }: { value: ReturnType<typeof usePeriod> }) {
   const { t, i18n } = useTranslation();
-  const { period, setPeriod, range, valid, custom, setCustom, move } = value;
+  const { period, setPeriod, range, valid, custom, setCustom, move, isCurrent, goToCurrent } =
+    value;
   return (
     <section className="panel period-panel" aria-label={t('period.title')}>
       <div className="period-line">
@@ -72,6 +83,14 @@ export function PeriodPicker({ value }: { value: ReturnType<typeof usePeriod> })
             <ChevronRight size={20} />
           </button>
         </div>
+        <button
+          type="button"
+          className="button button--small button--outline"
+          disabled={isCurrent}
+          onClick={goToCurrent}
+        >
+          {t('period.current')}
+        </button>
       </div>
       {period === 'custom' && (
         <div className="field-grid custom-dates">

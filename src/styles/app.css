@@ -1168,6 +1168,7 @@ textarea {
     display: inline-flex;
     margin: 0 8px;
     width: fit-content;
+    max-inline-size: calc(100% - 16px);
   }
   .sidebar .brand-mark {
     width: 42px;
@@ -1526,6 +1527,21 @@ textarea {
   font-weight: 600;
 }
 
+.timezone-setting {
+  display: grid;
+  gap: 6px;
+}
+
+.timezone-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.timezone-controls select {
+  min-inline-size: 0;
+}
+
 .brand,
 .brand-name {
   min-inline-size: 0;
@@ -1691,11 +1707,17 @@ textarea {
   gap: 8px;
 }
 
-.avatar-preview .avatar--large,
-.avatar-preview canvas {
+.avatar-preview .avatar--large {
   --avatar-size: 3rem;
   width: 3rem;
   height: 3rem;
+  border-radius: 50%;
+}
+
+.avatar-preview canvas {
+  display: block;
+  inline-size: clamp(6rem, 35vmin, 12rem);
+  block-size: auto;
   border-radius: 50%;
 }
 

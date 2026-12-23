@@ -6,6 +6,7 @@ import { authMessage, type Account, type Authentication } from '../../services/a
 import { PasswordField } from './PasswordField';
 
 type Feedback = { key: string; role: 'alert' | 'status'; scope?: Account };
+type Success = Omit<Feedback, 'role'>;
 
 export function AccountSecurity({
   account,
@@ -20,8 +21,6 @@ export function AccountSecurity({
   const { countPending } = useWorkspace();
   const [screen, setScreen] = useState<'overview' | 'password' | 'signOut'>('overview');
   const [pendingCount, setPendingCount] = useState(0);
-  const [password, setPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const [feedback, setFeedback] = useState<Feedback>();
@@ -31,14 +30,14 @@ export function AccountSecurity({
     </p>
   );
 
-  async function perform(operation: () => Promise<string | void>, scope?: Account) {
+  async function perform(operation: () => Promise<Success | void>, scope?: Account) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
     setFeedback(undefined);
     try {
-      const key = await operation();
-      if (key) setFeedback({ key, role: 'status', scope });
+      const success = await operation();
+      if (success) setFeedback({ ...success, role: 'status' });
     } catch (failure) {
       setFeedback({ key: authMessage(failure), role: 'alert', scope });
     } finally {
@@ -63,28 +62,36 @@ export function AccountSecurity({
     });
   }
 
-  function clearPasswords() {
-    setPassword('');
-    setNewPassword('');
-  }
-
   function cancel() {
-    clearPasswords();
     setFeedback(undefined);
     setScreen('overview');
   }
 
-  function changePassword(event: FormEvent) {
+  function changePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const fields = new FormData(event.currentTarget);
     void perform(async () => {
-      try {
-        await auth.changePassword(password, newPassword);
-        setScreen('overview');
-        return 'auth.passwordChanged';
-      } finally {
-        clearPasswords();
-      }
+      await auth.changePassword(
+        String(fields.get('currentPassword') ?? ''),
+        String(fields.get('newPassword') ?? ''),
+      );
+      setScreen('overview');
+      return { key: 'auth.passwordChanged' };
     });
+  }
+
+  function checkVerification() {
+    void perform(async () => {
+      await auth.refresh();
+      const session = auth.snapshot();
+      if (session.kind !== 'account' || session.account.uid !== account.uid) return;
+      return {
+        key: session.account.emailVerified
+          ? 'auth.verificationConfirmed'
+          : 'auth.verificationPending',
+        scope: session.account,
+      };
+    }, account);
   }
 
   return (
@@ -102,7 +109,7 @@ export function AccountSecurity({
               onClick={() =>
                 void perform(async () => {
                   await auth.sendVerification(i18n.language);
-                  return 'auth.verificationSent';
+                  return { key: 'auth.verificationSent', scope: account };
                 }, account)
               }
             >
@@ -112,7 +119,7 @@ export function AccountSecurity({
               type="button"
               className="button button--outline"
               disabled={busy}
-              onClick={() => void perform(() => auth.refresh(), account)}
+              onClick={checkVerification}
             >
               {t('auth.checkVerification')}
             </button>
@@ -143,21 +150,30 @@ export function AccountSecurity({
       </div>
       {screen === 'password' && (
         <Dialog title={t('auth.changePassword')} onClose={cancel} compact busy={busy}>
-          <form className="dialog-form" onSubmit={changePassword}>
+          <form id="change-password" className="dialog-form" onSubmit={changePassword}>
             <div className="dialog-body auth-body">
               <fieldset className="auth-fields" disabled={busy}>
+                <label htmlFor="change-password-username">
+                  {t('auth.email')}
+                  <input
+                    id="change-password-username"
+                    name="username"
+                    type="email"
+                    autoComplete="username"
+                    readOnly
+                    value={account.email}
+                  />
+                </label>
                 <PasswordField
+                  id="change-current-password"
                   field="currentPassword"
                   autoComplete="current-password"
-                  value={password}
-                  onChange={setPassword}
                 />
                 <PasswordField
+                  id="change-new-password"
                   field="newPassword"
                   autoComplete="new-password"
                   minLength={6}
-                  value={newPassword}
-                  onChange={setNewPassword}
                 />
               </fieldset>
               {message}

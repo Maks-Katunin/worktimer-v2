@@ -29,6 +29,9 @@ export default {
       'Email verified. Shifts are saved on this device. Cloud sync is planned for a later stage.',
     resend: 'Resend verification email',
     checkVerification: 'Check verification',
+    verificationPending:
+      'Your email is not verified yet. Follow the link in the verification email.',
+    verificationConfirmed: 'Your email address has been verified.',
     verificationSent: 'Verification email sent.',
     signOut: 'Sign out',
     signOutLocal:
@@ -121,6 +124,7 @@ export default {
     all: 'All time',
     previous: 'Previous period',
     next: 'Next period',
+    current: 'Current period',
     from: 'From',
     to: 'To',
     invalid: 'Choose a valid start and end date.',
@@ -193,6 +197,9 @@ export default {
     sunday: 'Sunday',
     timezone: 'Time zone',
     deviceTimezone: 'Use device time zone',
+    default: 'Default',
+    defaultTimezone: 'Use default time zone',
+    discard: 'Discard unsaved settings?',
     rounding: 'Round work time',
     none: 'No rounding',
     nearest: 'Nearest 15 minutes',

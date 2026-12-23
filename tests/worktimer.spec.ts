@@ -535,3 +535,108 @@ test('dashboard shifts, totals, chart and journal stay on the selected calendar 
   await expect(period).toHaveValue('month');
   await expect(page).toHaveURL(/statistics\?period=month&date=2026-11-/);
 });
+
+test('time zone Default changes only its draft and dirty dismissal requires confirmation', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const open = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const timezone = settings.getByLabel('Time zone', { exact: true });
+  const rounding = settings.getByLabel('Round work time');
+  const defaults = settings.getByRole('button', { name: 'Use default time zone' });
+  const save = settings.getByRole('button', { name: 'Save', exact: true });
+  await open();
+  await timezone.selectOption('Asia/Bishkek');
+  await rounding.selectOption('nearest');
+  await save.click();
+  await expect(settings).toBeHidden();
+
+  await open();
+  await settings.getByRole('button', { name: 'Cancel' }).click();
+  await expect(settings).toBeHidden();
+  await open();
+  await settings.getByLabel('Appearance').selectOption('dark');
+  await defaults.click();
+  await expect(timezone).toHaveValue('device');
+  await expect(defaults).toBeDisabled();
+  await expect(rounding).toHaveValue('nearest');
+  await expect(settings.getByLabel('Appearance')).toHaveValue('dark');
+
+  const keepEditing = page.waitForEvent('dialog').then(async (confirmation) => {
+    await confirmation.dismiss();
+    expect(confirmation.message()).toBe('Discard unsaved settings?');
+  });
+  await page.keyboard.press('Escape');
+  await keepEditing;
+  await expect(settings).toBeVisible();
+  await expect(timezone).toHaveValue('device');
+
+  page.once('dialog', (confirmation) => void confirmation.accept());
+  await settings.getByRole('button', { name: 'Close' }).click();
+  await expect(settings).toBeHidden();
+  await open();
+  await expect(timezone).toHaveValue('Asia/Bishkek');
+  await expect(settings.getByLabel('Appearance')).not.toHaveValue('dark');
+  await defaults.click();
+  await save.click();
+  await expect(settings).toBeHidden();
+  await page.reload();
+  await open();
+  await expect(timezone).toHaveValue('device');
+  await expect(rounding).toHaveValue('nearest');
+});
+
+test('Current period returns Journal and Statistics to the present in the selected time zone', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-31T20:00:00Z'));
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByLabel('Time zone', { exact: true }).selectOption('Asia/Bishkek');
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(settings).toBeHidden();
+
+  for (const [date, note] of [
+    ['2026-12-31', 'Earlier period'],
+    ['2027-01-01', 'Current period shift'],
+  ]) {
+    await page.getByRole('button', { name: 'Add work day' }).click();
+    await page.getByLabel('Date', { exact: true }).fill(date);
+    await fillShift(page, '0800', '1600');
+    await page.getByRole('textbox', { name: 'Note' }).fill(note);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+  }
+
+  const picker = page.getByRole('region', { name: 'Period', exact: true });
+  const period = picker.getByRole('combobox');
+  const current = picker.getByRole('button', { name: 'Current period', exact: true });
+  const previous = picker.getByRole('button', { name: 'Previous period' });
+  await page.getByRole('link', { name: 'Journal', exact: true }).click();
+  await expect(period).toHaveValue('all');
+  await current.click();
+  await expect(period).toHaveValue('month');
+  await expect(page.getByText('Current period shift', { exact: true })).toBeVisible();
+  await expect(page.getByText('Earlier period', { exact: true })).toHaveCount(0);
+  await period.selectOption('day');
+  await previous.click();
+  await expect(page.getByText('Earlier period', { exact: true })).toBeVisible();
+  await current.click();
+  await expect(period).toHaveValue('day');
+  await expect(current).toBeDisabled();
+  await expect(page.getByText('Current period shift', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Statistics', exact: true }).click();
+  await period.selectOption('custom');
+  await picker.getByLabel('From', { exact: true }).fill('2027-02-01');
+  await expect(picker.getByRole('alert')).toBeVisible();
+  await current.click();
+  await expect(period).toHaveValue('month');
+  await expect(picker.getByRole('alert')).toHaveCount(0);
+  await expect(current).toBeDisabled();
+  const days = page.getByRole('region', { name: 'Recorded days' });
+  await expect(days.getByRole('listitem')).toHaveCount(1);
+  await expect(days.getByRole('listitem')).toContainText('Jan');
+});

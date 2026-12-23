@@ -1,22 +1,19 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 export function PasswordField({
+  id,
   field,
-  value,
-  onChange,
   autoComplete,
   minLength,
 }: {
+  id: string;
   field: 'password' | 'currentPassword' | 'newPassword';
-  value: string;
-  onChange: (value: string) => void;
   autoComplete: 'current-password' | 'new-password';
   minLength?: number;
 }) {
   const { t, i18n } = useTranslation();
-  const id = useId();
   const [visible, setVisible] = useState(false);
   const label = t(`auth.${field}`);
   const toggleLabel = t(visible ? 'auth.hidePassword' : 'auth.showPassword', {
@@ -30,12 +27,13 @@ export function PasswordField({
       <div className="password-controls">
         <input
           id={id}
+          name={field}
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
+          autoCapitalize="none"
+          spellCheck={false}
           minLength={minLength}
           required
-          value={value}
-          onChange={(event) => onChange(event.currentTarget.value)}
         />
         <button
           type="button"

@@ -10,8 +10,6 @@ const modes: Mode[] = ['signIn', 'register', 'reset'];
 export function AuthDialog({ auth, onClose }: { auth: Authentication; onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const [mode, setMode] = useState<Mode>('signIn');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState('');
@@ -19,14 +17,16 @@ export function AuthDialog({ auth, onClose }: { auth: Authentication; onClose: (
 
   function changeMode(next: Mode) {
     setMode(next);
-    setPassword('');
     setError('');
     setNotice(false);
   }
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current) return;
+    const fields = new FormData(event.currentTarget);
+    const email = String(fields.get(mode === 'reset' ? 'email' : 'username') ?? '');
+    const password = String(fields.get('password') ?? '');
     pending.current = true;
     setBusy(true);
     setError('');
@@ -41,7 +41,6 @@ export function AuthDialog({ auth, onClose }: { auth: Authentication; onClose: (
     } catch (failure) {
       setError(authMessage(failure));
     } finally {
-      setPassword('');
       pending.current = false;
       setBusy(false);
     }
@@ -49,7 +48,7 @@ export function AuthDialog({ auth, onClose }: { auth: Authentication; onClose: (
 
   return (
     <Dialog title={t('auth.account')} onClose={onClose} compact busy={busy}>
-      <form className="dialog-form" onSubmit={(event) => void submit(event)}>
+      <form id={`auth-${mode}`} className="dialog-form" onSubmit={(event) => void submit(event)}>
         <div className="dialog-body auth-body">
           <div className="auth-actions">
             {modes.map((item) => (
@@ -70,21 +69,22 @@ export function AuthDialog({ auth, onClose }: { auth: Authentication; onClose: (
               {t('auth.email')}
               <input
                 autoFocus
+                id={`auth-${mode}-email`}
+                name={mode === 'reset' ? 'email' : 'username'}
                 required
                 type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                autoComplete={mode === 'reset' ? 'email' : 'username'}
+                autoCapitalize="none"
+                spellCheck={false}
               />
             </label>
             {mode !== 'reset' && (
               <PasswordField
                 key={mode}
+                id={`auth-${mode}-password`}
                 field="password"
                 autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 minLength={mode === 'register' ? 6 : undefined}
-                value={password}
-                onChange={setPassword}
               />
             )}
           </fieldset>

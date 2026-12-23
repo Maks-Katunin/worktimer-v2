@@ -20,16 +20,33 @@ export function Settings({
   const { t, i18n } = useTranslation();
   const { preferences } = useWorkspace();
   const { rule, ...values } = current;
-  const [draft, setDraft] = useState<SettingsDraft>({ ...values, rounding: rule.mode });
+  const initial: SettingsDraft = { ...values, rounding: rule.mode };
+  const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const inProgress = useRef(false);
+  const dirty = Object.entries(draft).some(
+    ([key, value]) => value !== initial[key as keyof SettingsDraft],
+  );
+  const automaticTimezone = deviceTimezone();
   const timezones = [
     ...new Set(['UTC', current.timezone, ...Intl.supportedValuesOf('timeZone')]),
   ].sort();
 
   function change<Key extends keyof SettingsDraft>(key: Key, value: SettingsDraft[Key]) {
     setDraft((previous) => ({ ...previous, [key]: value }));
+  }
+
+  function changeTimezone(value: string) {
+    setDraft((previous) => ({
+      ...previous,
+      timezone: value === 'device' ? automaticTimezone : value,
+      timezoneMode: value === 'device' ? 'device' : 'fixed',
+    }));
+  }
+
+  function requestClose() {
+    if (!inProgress.current && (!dirty || window.confirm(t('settings.discard')))) onClose();
   }
 
   async function submit(event: FormEvent) {
@@ -52,7 +69,7 @@ export function Settings({
   }
 
   return (
-    <Dialog title={t('settings.title')} onClose={onClose} busy={busy} compact>
+    <Dialog title={t('settings.title')} onClose={requestClose} busy={busy} compact>
       <form className="dialog-form" onSubmit={(event) => void submit(event)}>
         <div className="dialog-body">
           <fieldset className="field-grid" disabled={busy}>
@@ -107,29 +124,34 @@ export function Settings({
                 <option value={7}>{t('settings.sunday')}</option>
               </select>
             </label>
-            <label className="full-field">
-              {t('settings.timezone')}
-              <select
-                value={draft.timezoneMode === 'device' ? 'device' : draft.timezone}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setDraft((previous) => ({
-                    ...previous,
-                    timezone: value === 'device' ? deviceTimezone() : value,
-                    timezoneMode: value === 'device' ? 'device' : 'fixed',
-                  }));
-                }}
-              >
-                <option value="device">
-                  {t('settings.deviceTimezone')} ({deviceTimezone()})
-                </option>
-                {timezones.map((timezone) => (
-                  <option key={timezone} value={timezone}>
-                    {timezone}
+            <div className="full-field timezone-setting">
+              <label htmlFor="settings-timezone">{t('settings.timezone')}</label>
+              <div className="timezone-controls">
+                <select
+                  id="settings-timezone"
+                  value={draft.timezoneMode === 'device' ? 'device' : draft.timezone}
+                  onChange={(event) => changeTimezone(event.currentTarget.value)}
+                >
+                  <option value="device">
+                    {t('settings.deviceTimezone')} ({automaticTimezone})
                   </option>
-                ))}
-              </select>
-            </label>
+                  {timezones.map((timezone) => (
+                    <option key={timezone} value={timezone}>
+                      {timezone}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="button button--outline"
+                  aria-label={t('settings.defaultTimezone')}
+                  disabled={draft.timezoneMode === 'device'}
+                  onClick={() => changeTimezone('device')}
+                >
+                  {t('settings.default')}
+                </button>
+              </div>
+            </div>
             <label className="full-field">
               {t('settings.rounding')}
               <select
@@ -158,7 +180,7 @@ export function Settings({
             type="button"
             className="button button--outline"
             disabled={busy}
-            onClick={onClose}
+            onClick={requestClose}
           >
             {t('action.cancel')}
           </button>

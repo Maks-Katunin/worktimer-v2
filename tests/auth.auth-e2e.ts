@@ -194,7 +194,19 @@ test('password reset conceals account existence and password change reauthentica
   await signOut(page);
   await accountButton(page).click();
   const dialog = accountDialog(page);
+  await expect(dialog.getByLabel('Email', { exact: true })).toHaveAttribute(
+    'autocomplete',
+    'username',
+  );
+  await expect(dialog.getByLabel('Password', { exact: true })).toHaveAttribute(
+    'autocomplete',
+    'current-password',
+  );
   await dialog.getByRole('button', { name: 'Reset password', exact: true }).click();
+  await expect(dialog.getByLabel('Email', { exact: true })).toHaveAttribute(
+    'autocomplete',
+    'email',
+  );
   for (const address of [emailAddress(), email]) {
     await dialog.getByRole('textbox', { name: 'Email', exact: true }).fill(address);
     await dialog.locator('button[type=submit]').click();
@@ -210,8 +222,21 @@ test('password reset conceals account existence and password change reauthentica
   await accountButton(page).click();
   await accountSecurity(page).getByRole('button', { name: 'Change password' }).click();
   const passwordDialog = page.getByRole('dialog', { name: 'Change password' });
+  const identity = passwordDialog.getByLabel('Email', { exact: true });
   const currentField = passwordDialog.getByLabel('Current password', { exact: true });
   const newField = passwordDialog.getByLabel('New password', { exact: true });
+  await expect(identity).toHaveValue(email);
+  await expect(identity).toHaveAttribute('autocomplete', 'username');
+  await expect(identity).not.toBeEditable();
+  await expect(currentField).toHaveAttribute('autocomplete', 'current-password');
+  await expect(newField).toHaveAttribute('autocomplete', 'new-password');
+  await currentField.fill('incorrect-current-password');
+  await newField.fill(password);
+  await passwordDialog.locator('button[type=submit]').click();
+  await expect(passwordDialog.getByRole('alert')).toHaveText('The email or password is incorrect.');
+  await expect(passwordDialog).toBeVisible();
+  await expect(identity).toHaveValue(email);
+  await expect(newField).toHaveValue(password);
   await currentField.fill(changed);
   await newField.fill(password);
   await expect(currentField).toHaveAttribute('type', 'password');
@@ -225,15 +250,32 @@ test('password reset conceals account existence and password change reauthentica
   await passwordDialog.getByRole('button', { name: 'Hide current password' }).click();
   await expect(currentField).toHaveValue(changed);
   await expect(newField).toHaveValue(password);
+  // A password manager can fill a native form without dispatching a React input event.
+  await newField.evaluate((input: HTMLInputElement, value) => {
+    input.value = value;
+  }, changed + '-updated');
   await passwordDialog.locator('button[type=submit]').click();
   await expect(accountSecurity(page).getByRole('status')).toHaveText('Password changed.');
   await accountSecurity(page).getByRole('button', { name: 'Change password' }).click();
   await expect(passwordDialog.getByRole('status')).toHaveCount(0);
   await expect(currentField).toHaveAttribute('type', 'password');
   await expect(newField).toHaveAttribute('type', 'password');
+  await expect(currentField).toHaveValue('');
+  await expect(newField).toHaveValue('');
   await passwordDialog.getByRole('button', { name: 'Cancel' }).click();
   await signOut(page);
-  await authenticate(page, 'Sign in', email);
+  await accountButton(page).click();
+  await dialog.getByLabel('Email', { exact: true }).evaluate((input: HTMLInputElement, value) => {
+    input.value = value;
+  }, email);
+  await dialog
+    .getByLabel('Password', { exact: true })
+    .evaluate((input: HTMLInputElement, value) => {
+      input.value = value;
+    }, changed + '-updated');
+  await dialog.locator('button[type=submit]').click();
+  await expect(dialog).toBeHidden();
+  await expect(accountButton(page)).toHaveText('My profile');
 });
 
 test('a failed sign-in leaves guest history usable and reports a localized network error', async ({
@@ -358,6 +400,26 @@ test('the resend notification disappears when verification changes on the profil
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(security.getByText(/Email verified/)).toBeVisible();
   await expect(security.getByRole('status')).toHaveCount(0);
+});
+
+test('a manual verification check announces the pending result and then confirmation', async ({
+  page,
+  request,
+}) => {
+  const email = emailAddress();
+  await page.goto('./');
+  await authenticate(page, 'Create account', email);
+  await accountButton(page).click();
+  const security = accountSecurity(page);
+  const check = security.getByRole('button', { name: 'Check verification' });
+  await check.click();
+  await expect(security.getByRole('status')).toContainText('Your email is not verified yet.');
+
+  const code = await findCode(request, email, 'VERIFY_EMAIL');
+  await applyCode(request, 'update', { oobCode: code });
+  await check.click();
+  await expect(security.getByRole('status')).toHaveText('Your email address has been verified.');
+  await expect(check).toHaveCount(0);
 });
 
 const passwordLayouts = [
@@ -509,6 +571,42 @@ test('profile onboarding, editing, navigation, and same-UID offline recovery', a
   await expect(page.getByText('Offline example', { exact: true })).toBeVisible();
 });
 
+test('a long profile name truncates inside the desktop sidebar and an empty name restores the fallback', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1050, height: 700 });
+  await page.goto('./');
+  await authenticate(page, 'Create account', emailAddress());
+  await accountButton(page).click();
+  const edit = page.getByRole('button', { name: 'Edit personal details' });
+  const editor = page.getByRole('dialog', { name: 'Edit personal details' });
+  const firstName = editor.getByRole('textbox', { name: 'First name' });
+  const name = 'Өмүрбек'.repeat(11);
+  await edit.click();
+  await firstName.fill(name);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  const brand = page.locator('.sidebar > .brand');
+  const nameLabel = brand.locator('.brand-name');
+  await expect(brand).toHaveAccessibleName(name);
+  await expect(nameLabel).toHaveCSS('text-overflow', 'ellipsis');
+  expect(
+    await nameLabel.evaluate((label) => {
+      const sidebar = label.closest('.sidebar')!.getBoundingClientRect();
+      return (
+        label.scrollWidth > label.clientWidth &&
+        label.getBoundingClientRect().right <= sidebar.right
+      );
+    }),
+  ).toBe(true);
+
+  await edit.click();
+  await firstName.fill('');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await expect(editor).toBeHidden();
+  await expect(brand).toHaveAccessibleName('My profile');
+});
+
 test('landscape avatar dialog supports bilingual live search, keyboard upload and offline flags', async ({
   page,
   context,
@@ -548,20 +646,33 @@ test('landscape avatar dialog supports bilingual live search, keyboard upload an
   });
   await expect(picker.getByRole('alert')).toContainText('Choose a JPEG, PNG, or WebP image');
 
-  const png = await page.evaluate(() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 80;
-    canvas.height = 60;
-    const drawing = canvas.getContext('2d')!;
-    drawing.fillStyle = 'teal';
-    drawing.fillRect(0, 0, 80, 60);
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await picker.locator('input[type=file]').setInputFiles({
-    name: 'synthetic.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(png, 'base64'),
-  });
+  const file = picker.locator('input[type=file]');
+  const preview = picker.getByRole('img', { name: 'Avatar preview' });
+  for (const format of ['jpeg', 'png', 'webp']) {
+    const photo = await page.evaluate((mimeType) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 80;
+      canvas.height = 60;
+      const drawing = canvas.getContext('2d')!;
+      drawing.fillStyle = 'teal';
+      drawing.fillRect(0, 0, 80, 60);
+      return canvas.toDataURL(mimeType);
+    }, `image/${format}`);
+    expect(photo).toMatch(new RegExp(`^data:image/${format};base64,`));
+    await file.setInputFiles({
+      name: `synthetic.${format}`,
+      mimeType: `image/${format}`,
+      buffer: Buffer.from(photo.split(',')[1], 'base64'),
+    });
+    await expect(preview).toBeVisible();
+    await expect(picker.getByRole('alert')).toHaveCount(0);
+    await expect(picker.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  }
+  const previewSize = (await preview.boundingBox())!;
+  expect(previewSize.width).toBeGreaterThan(100);
+  expect(previewSize.width).toEqual(previewSize.height);
+  await expect(picker.getByRole('button', { name: 'Save', exact: true })).toBeInViewport();
+  await expect(picker.getByRole('button', { name: 'Cancel', exact: true })).toBeInViewport();
   await expect(picker.getByRole('slider', { name: 'Zoom' })).toBeVisible();
   await picker.getByRole('slider', { name: 'Zoom' }).press('ArrowRight');
   await picker.getByRole('button', { name: 'Save', exact: true }).click();
