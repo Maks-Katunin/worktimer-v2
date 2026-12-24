@@ -1,0 +1,9 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "shifts", "fieldPath": "breaks", "indexes": [] },
+    { "collectionGroup": "shifts", "fieldPath": "entry", "indexes": [] },
+    { "collectionGroup": "notes", "fieldPath": "note", "indexes": [] },
+    { "collectionGroup": "profile", "fieldPath": "image", "indexes": [] }
+  ]
+}

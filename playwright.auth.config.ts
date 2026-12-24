@@ -18,6 +18,11 @@ export default defineConfig({
     command:
       'vite build --outDir dist-auth && vite preview --outDir dist-auth --port 4174 --strictPort',
     env: {
+      ...(process.env.WORKTIMER_SYNC_E2E
+        ? {
+            VITE_WORKTIMER_FIRESTORE_EMULATOR_URL: `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8180'}`,
+          }
+        : {}),
       VITE_WORKTIMER_AUTH_EMULATOR_URL: `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '127.0.0.1:9099'}`,
     },
     url: baseURL,

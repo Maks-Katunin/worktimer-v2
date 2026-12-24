@@ -24,7 +24,7 @@ const settings: UserPreferences = {
 
 const oldUid = () => crypto.randomUUID();
 
-async function oldAccount(uid: string, version: 3 | 4 = 3) {
+async function oldAccount(uid: string, version: 3 | 4 | 5 = 3) {
   const db = await openDB(`worktimer-v2-account:${uid}`, version, {
     upgrade(db) {
       const entries = db.createObjectStore('entries', { keyPath: 'id' });
@@ -35,6 +35,7 @@ async function oldAccount(uid: string, version: 3 | 4 = 3) {
       db.createObjectStore('userPreferences');
       db.createObjectStore('outbox', { keyPath: 'sequence', autoIncrement: true });
       if (version === 4) db.createObjectStore('profile');
+      if (version === 5) db.createObjectStore('localProfile');
     },
   });
   const entry = {
@@ -63,6 +64,7 @@ async function oldAccount(uid: string, version: 3 | 4 = 3) {
     },
   };
   if (version === 4) await db.put('profile', legacyProfile, 'local');
+  if (version === 5) await db.put('localProfile', legacyProfile, 'local');
   db.close();
   return { entry, pending, legacyProfile };
 }
@@ -169,7 +171,7 @@ it('keeps a compatible shared device zone and isolates account preferences and q
     timezone: 'Asia/Tokyo',
     language: 'ru',
     theme: 'dark',
-    durationFormat: 'hoursMinutes',
+    durationFormat: 'decimal',
     weekStart: 1,
   });
   const queue = await createAccountRepositories(uid).listPending();
@@ -210,10 +212,24 @@ it('keeps the v4 profile, avatar, preferences, entry and queue and preserves the
     expect.objectContaining({ kind: 'profile.update', revision: 8, sequence: 2 }),
   ]);
   const migrated = await openDB(`worktimer-v2-account:${uid}`);
-  expect(migrated.version).toBe(5);
+  expect(migrated.version).toBe(6);
   expect(await migrated.get('profile', 'local')).toEqual(legacyProfile);
   migrated.close();
   expect((await createAccountRepositories(oldUid()).profile!.get()).details).toEqual({});
+});
+
+it('upgrades an existing Phase 2.2 v5 account without resetting its profile, shifts, settings or queue', async () => {
+  const uid = oldUid();
+  const { entry, pending, legacyProfile } = await oldAccount(uid, 5);
+  const account = createAccountRepositories(uid, () => ({
+    ...settings,
+    durationFormat: 'decimal',
+  }));
+  expect(await account.profile!.get()).toEqual(legacyProfile);
+  expect((await account.entries.get(entry.id))?.entry).toEqual(entry);
+  expect(await account.preferences.getUser()).toEqual(settings);
+  expect(await account.sync!.settingsReady()).toBe(true);
+  expect(await account.listPending()).toEqual([{ ...pending, sequence: 1 }]);
 });
 
 it('keeps the guest on v2 without opening account stores', async () => {

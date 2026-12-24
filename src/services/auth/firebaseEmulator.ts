@@ -4,7 +4,7 @@ import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   EmailAuthProvider,
-  getIdToken,
+  getIdTokenResult,
   inMemoryPersistence,
   initializeAuth,
   onIdTokenChanged,
@@ -57,13 +57,20 @@ export function createEmulatorAuthentication(endpoint: string): Authentication {
   const verificationSentAt = new Map<string, number>();
   let refreshing: { user: User; result: Promise<void> } | undefined;
 
-  function publish(user: User | null) {
+  function publish(user: User | null, tokenVerified = false) {
     const prior = current.kind === 'account' ? current.account : undefined;
-    const newRegistration = Boolean(user?.email && (
-      user.email.toLowerCase() === registeringEmail || (prior?.uid === user.uid && prior.newRegistration)
-    ));
+    const newRegistration = Boolean(
+      user?.email &&
+      (user.email.toLowerCase() === registeringEmail ||
+        (prior?.uid === user.uid && prior.newRegistration)),
+    );
     const next = user?.email
-      ? { uid: user.uid, email: user.email, emailVerified: user.emailVerified, ...(newRegistration ? { newRegistration: true as const } : {}) }
+      ? {
+          uid: user.uid,
+          email: user.email,
+          emailVerified: user.emailVerified && tokenVerified,
+          ...(newRegistration ? { newRegistration: true as const } : {}),
+        }
       : undefined;
     if (
       current.kind !== 'loading' &&
@@ -79,7 +86,20 @@ export function createEmulatorAuthentication(endpoint: string): Authentication {
     for (const listener of listeners) listener();
   }
 
-  onIdTokenChanged(auth, publish);
+  onIdTokenChanged(auth, (user) => {
+    if (!user?.emailVerified) {
+      publish(user);
+      return;
+    }
+    void getIdTokenResult(user).then(
+      ({ claims }) => {
+        if (auth.currentUser === user) publish(user, claims.email_verified === true);
+      },
+      () => {
+        if (auth.currentUser === user) publish(user);
+      },
+    );
+  });
 
   function requireUser() {
     if (!auth.currentUser) throw new Error('No active Firebase user.');
@@ -90,12 +110,10 @@ export function createEmulatorAuthentication(endpoint: string): Authentication {
     try {
       await reload(user);
       if (auth.currentUser !== user) return;
-      const previous =
-        current.kind === 'account' && current.account.uid === user.uid
-          ? current.account.emailVerified
-          : false;
-      if (previous !== user.emailVerified) await getIdToken(user, true);
-      if (auth.currentUser === user) publish(user);
+      const cached = await getIdTokenResult(user);
+      const verified = cached.claims.email_verified === true;
+      const token = verified === user.emailVerified ? cached : await getIdTokenResult(user, true);
+      if (auth.currentUser === user) publish(user, token.claims.email_verified === true);
     } catch (error) {
       if (auth.currentUser === user && revoked.has(authErrorCode(error))) {
         await signOut(auth);

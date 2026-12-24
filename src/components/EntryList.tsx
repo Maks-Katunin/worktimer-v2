@@ -65,7 +65,14 @@ export function EntryList({
                 )}
               </span>
               <span className="entry-total">
-                {formatDuration(entry.roundedWorkMinutes, format, i18n.language)}
+                {formatDuration(
+                  entry.roundedWorkMinutes,
+                  entry.calculationPending ? 'hoursMinutes' : format,
+                  i18n.language,
+                )}
+                {entry.calculationPending && (
+                  <span className="sr-only"> {t('entry.provisional')}</span>
+                )}
               </span>
             </button>
             <button

@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  calendarRange,
   formatDate,
+  type DateRange,
   isCalendarPeriod,
   nowInZone,
   validDate,
@@ -30,6 +32,9 @@ import {
   type FeatureId,
 } from '../features/registry/featureRegistry';
 import { createWorkspace, useWorkspace, WorkspaceContext } from './dependencies';
+import { createSyncEngine } from '../services/sync/engine';
+import type { SyncTransport } from '../services/sync/protocol';
+import { SyncFocus } from './useRecords';
 import type { Account, Authentication } from '../services/auth/session';
 
 const previewBuild = import.meta.env.MODE === 'preview';
@@ -67,7 +72,12 @@ const ProfilePage = lazy(() =>
   import('../features/profile/ProfilePage').then(({ ProfilePage }) => ({ default: ProfilePage })),
 );
 
-type AccountProps = { auth?: Authentication; account?: Account; authUnavailable?: string };
+type AccountProps = {
+  auth?: Authentication;
+  account?: Account;
+  authUnavailable?: string;
+  syncTransport?: SyncTransport;
+};
 
 type Page = 'home' | 'journal' | 'statistics' | 'teams' | 'profile';
 export type CalendarSelection = { period: CalendarPeriod; anchor: string };
@@ -98,7 +108,8 @@ function useToday(timezone: string) {
 
 export function App(props: AccountProps) {
   const uid = props.account?.uid;
-  const workspace = useMemo(() => createWorkspace(uid), [uid]);
+  const synchronization = Boolean(props.syncTransport);
+  const workspace = useMemo(() => createWorkspace(uid, synchronization), [uid, synchronization]);
   return (
     <WorkspaceContext.Provider value={workspace}>
       <WorkTimer {...props} />
@@ -106,7 +117,7 @@ export function App(props: AccountProps) {
   );
 }
 
-function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
+function WorkTimer({ auth, account, authUnavailable, syncTransport }: AccountProps) {
   const { t, i18n } = useTranslation();
   const {
     entries,
@@ -114,6 +125,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
     profile: profileRepository,
     workEntries,
     changesChannel,
+    sync,
   } = useWorkspace();
   const [profile, setProfile] = useState<LocalProfile>();
   const [profileError, setProfileError] = useState(false);
@@ -154,6 +166,82 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   const openingEditor = useRef(false);
   const main = useRef<HTMLElement>(null);
   const previousPage = useRef(page);
+  const engine = useRef<ReturnType<typeof createSyncEngine> | undefined>(undefined);
+  const focusRange = useRef<DateRange | undefined>(undefined);
+  const onSyncFocus = useCallback((range: DateRange) => {
+    focusRange.current = range;
+    engine.current?.focus(range);
+  }, []);
+  const [settingsReady, setSettingsReady] = useState(!sync);
+  const verifiedUid = account?.emailVerified ? account.uid : undefined;
+  const newRegistration = account?.newRegistration;
+
+  useEffect(() => {
+    if (!sync) return;
+    let active = true;
+    function refresh() {
+      if (!sync) return;
+      void Promise.all([sync.settingsReady(), preferences.getUser()])
+        .then(([ready, value]) => {
+          if (!active) return;
+          setSettingsReady(ready);
+          setSettings(value);
+          setRevision((prior) => prior + 1);
+        })
+        .catch(() => undefined);
+    }
+    if (newRegistration)
+      void sync
+        .ensureSettings()
+        .then(refresh)
+        .catch(() => undefined);
+    else refresh();
+    if (!syncTransport || !verifiedUid)
+      return () => {
+        active = false;
+      };
+    const broadcasts =
+      typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(changesChannel);
+    const worker = createSyncEngine({
+      local: sync,
+      transport: syncTransport,
+      online: () => navigator.onLine,
+      changed: () => {
+        refresh();
+        broadcasts?.postMessage('sync.applied');
+      },
+      status: () => undefined,
+      exclusive: async (task) =>
+        navigator.locks
+          ? navigator.locks.request(changesChannel + ':sync', async () => {
+              await task();
+            })
+          : sync.withLease(task),
+    });
+    engine.current = worker;
+    void preferences
+      .getUser()
+      .then((value) => {
+        if (!active || focusRange.current) return;
+        worker.focus(calendarRange('week', nowInZone(value.timezone).date, value.weekStart));
+      })
+      .catch(() => undefined);
+    worker.focus(focusRange.current);
+    const wake = () => worker.wake();
+    window.addEventListener('online', wake);
+    window.addEventListener('offline', wake);
+    window.addEventListener('focus', wake);
+    worker.start();
+    return () => {
+      active = false;
+      worker.stop();
+      broadcasts?.close();
+      engine.current = undefined;
+      window.removeEventListener('online', wake);
+      window.removeEventListener('offline', wake);
+      window.removeEventListener('focus', wake);
+    };
+  }, [changesChannel, newRegistration, preferences, sync, syncTransport, verifiedUid]);
 
   useEffect(() => {
     let active = true;
@@ -211,6 +299,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   async function saveProfile(changes: Partial<ProfileDetails>) {
     if (!profileRepository) return;
     setProfile(await profileRepository.save(changes));
+    engine.current?.wake();
     if (typeof BroadcastChannel !== 'undefined') {
       const channel = new BroadcastChannel(changesChannel);
       channel.postMessage('profile.update');
@@ -246,8 +335,25 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
   useEffect(() => {
     const channel =
       typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(changesChannel);
-    const refresh = () => setRevision((value) => value + 1);
-    if (channel) channel.onmessage = refresh;
+    const refresh = () => {
+      setRevision((value) => value + 1);
+      engine.current?.wake();
+    };
+    if (channel)
+      channel.onmessage = ({ data }) => {
+        if (data !== 'sync.applied') engine.current?.wake();
+        if (data === 'sync.applied' || data === 'settings.update') {
+          void preferences
+            .getUser()
+            .then(setSettings)
+            .catch(() => undefined);
+          void sync
+            ?.settingsReady()
+            .then(setSettingsReady)
+            .catch(() => undefined);
+        }
+        setRevision((value) => value + 1);
+      };
     const unsubscribe = workEntries.subscribe((event) => {
       refresh();
       channel?.postMessage(event);
@@ -256,7 +362,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
       unsubscribe();
       channel?.close();
     };
-  }, [changesChannel, workEntries]);
+  }, [changesChannel, preferences, sync, workEntries]);
   useEffect(() => {
     if (!activity || activity.error) return;
     const timeout = window.setTimeout(() => setActivity(undefined), 3500);
@@ -391,18 +497,20 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
                   </section>
                 )
               ) : (
-                <PageContent
-                  key={`${page}:${settings.timezone}:${calendar?.period ?? ''}:${calendar?.anchor ?? ''}`}
-                  page={page}
-                  calendar={calendar}
-                  preferences={settings}
-                  revision={revision}
-                  onAdd={add}
-                  onEdit={edit}
-                  onView={view}
-                  signedIn={Boolean(account)}
-                  onSignIn={account ? undefined : openAccount}
-                />
+                <SyncFocus.Provider value={onSyncFocus}>
+                  <PageContent
+                    key={`${page}:${settings.timezone}:${calendar?.period ?? ''}:${calendar?.anchor ?? ''}`}
+                    page={page}
+                    calendar={calendar}
+                    preferences={settings}
+                    revision={revision}
+                    onAdd={add}
+                    onEdit={edit}
+                    onView={view}
+                    signedIn={Boolean(account)}
+                    onSignIn={account ? undefined : openAccount}
+                  />
+                </SyncFocus.Provider>
               )}
             </Suspense>
           ) : (
@@ -455,6 +563,7 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
         )}
         {editor && settings && (
           <EntryEditor
+            settingsReady={settingsReady}
             initial={editor.initial}
             record={editor.record}
             preferences={settings}
@@ -472,6 +581,12 @@ function WorkTimer({ auth, account, authUnavailable }: AccountProps) {
             onSaved={(value) => {
               void i18n.changeLanguage(value.language);
               setSettings(value);
+              engine.current?.wake();
+              if (typeof BroadcastChannel !== 'undefined') {
+                const channel = new BroadcastChannel(changesChannel);
+                channel.postMessage('settings.update');
+                channel.close();
+              }
               setSettingsOpen(false);
               setActivity({ key: 'settings.saved' });
             }}

@@ -134,7 +134,10 @@ export default defineConfig(({ command, mode }) => {
       offlineShell(base),
     ],
     ...(preview && {
-      define: { 'import.meta.env.VITE_WORKTIMER_AUTH_EMULATOR_URL': 'undefined' },
+      define: {
+        'import.meta.env.VITE_WORKTIMER_AUTH_EMULATOR_URL': 'undefined',
+        'import.meta.env.VITE_WORKTIMER_FIRESTORE_EMULATOR_URL': 'undefined',
+      },
       build: { outDir: 'dist-preview' },
     }),
     server: { host: '0.0.0.0' },

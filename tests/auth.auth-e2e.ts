@@ -701,3 +701,59 @@ test('landscape avatar dialog supports bilingual live search, keyboard upload an
     .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
     .toBeGreaterThan(0);
 });
+
+test('verified accounts replicate shifts across independent profiles after an offline save', async ({
+  page,
+  browser,
+  request,
+}) => {
+  test.skip(!process.env.WORKTIMER_SYNC_E2E, 'Run with the isolated Firestore Emulator.');
+  test.setTimeout(55_000);
+  const email = emailAddress();
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/google.firestore.v1.')) calls.push(request.url());
+  });
+  await page.goto('./');
+  await authenticate(page, 'Create account', email);
+  await saveShift(page, 'Created before verification');
+  expect(calls).toEqual([]);
+  await applyCode(request, 'update', { oobCode: await findCode(request, email, 'VERIFY_EMAIL') });
+  await accountButton(page).click();
+  await accountSecurity(page).getByRole('button', { name: 'Check verification' }).click();
+  await expect(accountSecurity(page).getByText(/Email verified/)).toBeVisible();
+
+  await page.getByRole('link', { name: 'Journal', exact: true }).click();
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(page.url());
+  await expect(otherTab.getByText('Created before verification', { exact: true })).toBeVisible();
+  const separate = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London' });
+  try {
+    const remote = await separate.newPage();
+    await remote.goto(page.url().split('#')[0]);
+    await authenticate(remote, 'Sign in', email);
+    await remote.getByRole('link', { name: 'Journal', exact: true }).click();
+    await expect(remote.getByText('Created before verification', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await expect
+      .poll(() => remote.evaluate(() => Boolean(navigator.serviceWorker.controller)))
+      .toBe(true);
+    await separate.setOffline(true);
+    await saveShift(remote, 'Saved offline on second device');
+    await remote.reload();
+    await expect(remote.getByText('Saved offline on second device', { exact: true })).toBeVisible();
+    await expect(page.getByText('Saved offline on second device', { exact: true })).toHaveCount(0);
+    await separate.setOffline(false);
+    await expect(page.getByText('Saved offline on second device', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      otherTab.getByText('Saved offline on second device', { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await separate.close();
+    await otherTab.close();
+  }
+});

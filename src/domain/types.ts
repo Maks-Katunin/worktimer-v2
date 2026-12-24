@@ -55,6 +55,7 @@ export interface WorkEntry extends Entity, Calculation {
   calculationRuleId: string;
   calculationRuleVersion: number;
   calculationRuleSnapshot: CalculationRule;
+  calculationPending?: true;
   archivedAt?: string;
 }
 

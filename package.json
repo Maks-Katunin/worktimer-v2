@@ -20,7 +20,8 @@
     "emulator:auth": "firebase emulators:start --only auth --project demo-worktimer-v2",
     "test:auth:browser": "playwright test --config playwright.auth.config.ts",
     "test:auth": "firebase emulators:exec --only auth --project demo-worktimer-v2 \"npm run test:auth:browser\"",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-worktimer-v2 \"vitest run --config vitest.rules.config.ts\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-worktimer-v2 \"vitest run --config vitest.rules.config.ts\"",
+    "test:sync": "firebase emulators:exec --only auth,firestore --project demo-worktimer-v2 \"WORKTIMER_SYNC_E2E=1 npm run test:auth:browser -- --grep 'verified accounts replicate'\""
   },
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",

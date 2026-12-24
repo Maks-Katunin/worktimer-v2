@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import { deviceTimezone } from '../domain/calendar';
-import type { UserPreferences } from '../domain/types';
+import { PERSONAL, type UserPreferences } from '../domain/types';
 import { createAccountRepositories, createLocalRepositories } from '../repositories/indexedDb';
 import { createWorkEntryService } from '../services/workEntries';
 import type { PreferencesRepository } from '../repositories/contracts';
@@ -17,9 +17,10 @@ function deviceSettings(value: UserPreferences) {
   };
 }
 
-export function createWorkspace(uid?: string) {
+export function createWorkspace(uid?: string, synchronization = false) {
   const device = (guest ??= createLocalRepositories());
   const scoped = uid ? createAccountRepositories(uid) : device;
+  const sync = synchronization ? scoped.sync : undefined;
   const preferences: PreferencesRepository = {
     ...scoped.preferences,
     async getUser() {
@@ -66,7 +67,18 @@ export function createWorkspace(uid?: string) {
       return prior.timezoneMode === undefined ? prior.timezone : undefined;
     },
     countPending: scoped.countPending,
-    workEntries: createWorkEntryService(scoped.entries, preferences),
+    sync,
+    async importGuestShifts(selected?: ReadonlySet<string>) {
+      if (!sync) return 0;
+      let imported = 0;
+      for (const { entry } of await device.entries.list(PERSONAL)) {
+        if (selected && !selected.has(entry.id)) continue;
+        const record = await device.entries.get(entry.id);
+        if (record && (await sync.importGuest(record))) imported += 1;
+      }
+      return imported;
+    },
+    workEntries: createWorkEntryService(scoped.entries, preferences, sync?.settingsReady),
     changesChannel: uid ? `worktimer-v2-account:${uid}:changes` : 'worktimer-v2-local-changes',
   };
 }

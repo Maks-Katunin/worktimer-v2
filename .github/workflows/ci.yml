@@ -37,6 +37,7 @@ jobs:
           java-version: '21'
       - run: npm run test:auth
       - run: npm run test:rules
+      - run: npm run test:sync
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:

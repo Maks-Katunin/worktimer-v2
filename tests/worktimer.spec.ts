@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { phase1Fixtures, seedPhase1Database } from './phase1-fixture';
 
+async function useHoursAndMinutes(page: Page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Time display').selectOption('hoursMinutes');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+}
+
 async function fillShift(page: Page, start: string, end: string) {
   await page.getByLabel('Start time', { exact: true }).fill(start);
   await page.getByLabel('End time', { exact: true }).fill(end);
@@ -10,6 +16,7 @@ test('manual minutes, dynamic breaks, notes, journal, edits, deletion and locali
   page,
 }) => {
   await page.goto('./');
+  await useHoursAndMinutes(page);
   await page.getByRole('button', { name: 'Add work day' }).click();
   const start = page.getByLabel('Start time', { exact: true });
   await start.fill('');
@@ -206,6 +213,7 @@ test('one date handles normal and overnight shifts, equal times and manual overr
 }) => {
   await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'));
   await page.goto('./');
+  await useHoursAndMinutes(page);
   await page.getByRole('button', { name: 'Add work day' }).click();
   await page.getByLabel('Date', { exact: true }).fill('2026-12-09');
   await expect(page.getByLabel('End date', { exact: true })).toHaveCount(0);
@@ -478,6 +486,7 @@ test('dashboard shifts, totals, chart and journal stay on the selected calendar 
 }) => {
   await page.clock.setFixedTime(new Date('2026-12-23T12:00:00Z'));
   await page.goto('./');
+  await useHoursAndMinutes(page);
   for (const [date, note] of [
     ['2026-11-20', 'November only'],
     ['2026-12-15', 'Previous week in December'],

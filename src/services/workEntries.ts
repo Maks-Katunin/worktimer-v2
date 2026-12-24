@@ -1,6 +1,7 @@
 import { addDays, dayOffset, nowInZone, validDate, validTime } from '../domain/calendar';
 import { calculateShift, type CalculationError } from '../domain/calculation';
 import {
+  INITIAL_RULE,
   PERSONAL,
   type LocalTime,
   type CalculationRule,
@@ -95,8 +96,18 @@ function sameCalculationInputs(draft: EntryDraft, previous: EntryRecord) {
   });
 }
 
+export const PROVISIONAL_RULE: CalculationRule = {
+  ...INITIAL_RULE,
+  id: 'provisional',
+  mode: 'none',
+};
+
 export function previewEntry(draft: EntryDraft, rule: CalculationRule, previous?: EntryRecord) {
-  if (previous && sameCalculationInputs(draft, previous)) {
+  if (
+    previous &&
+    (!previous.entry.calculationPending || rule.id === PROVISIONAL_RULE.id) &&
+    sameCalculationInputs(draft, previous)
+  ) {
     const { entry, breaks } = previous;
     const {
       shiftDurationMinutes,
@@ -130,7 +141,10 @@ export function previewEntry(draft: EntryDraft, rule: CalculationRule, previous?
       },
     };
   }
-  const result = calculateShift(draft, previous?.entry.calculationRuleSnapshot ?? rule);
+  const result = calculateShift(
+    draft,
+    previous && !previous.entry.calculationPending ? previous.entry.calculationRuleSnapshot : rule,
+  );
   return result.ok
     ? { ok: true as const, value: { ...result.value, calculationVersion: 2 as const } }
     : result;
@@ -139,6 +153,7 @@ export function previewEntry(draft: EntryDraft, rule: CalculationRule, previous?
 export function createWorkEntryService(
   entries: EntryRepository,
   preferences: PreferencesRepository,
+  roundingSettingsReady?: () => Promise<boolean>,
 ) {
   const events = new EventTarget();
   const emit = (event: WorkEntryEvent) =>
@@ -189,7 +204,15 @@ export function createWorkEntryService(
       previous?: EntryRecord,
       allowRecalculation = false,
     ) {
-      const appliedRule = previous?.entry.calculationRuleSnapshot ?? rule;
+      const finalized = previous && !previous.entry.calculationPending;
+      const provisional = !finalized && roundingSettingsReady && !(await roundingSettingsReady());
+      const appliedRule = finalized
+        ? previous.entry.calculationRuleSnapshot
+        : provisional
+          ? PROVISIONAL_RULE
+          : roundingSettingsReady
+            ? (await preferences.getUser()).rule
+            : rule;
       const result = previewEntry(draft, appliedRule, previous);
       if (!result.ok) throw new EntryValidationError(result.error);
       if (
@@ -208,6 +231,7 @@ export function createWorkEntryService(
           ...stamp(draft.id, now, previous?.entry),
           schemaVersion: 2,
           calculationVersion,
+          ...(provisional ? { calculationPending: true as const } : {}),
           ...calculation,
           context: draft.context,
           userId: previous?.entry.userId,

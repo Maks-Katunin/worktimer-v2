@@ -8,22 +8,250 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
-    // Phase 2.1 establishes the read boundary. Add validated write rules with sync.
+    function exact(value, fields) {
+      return value is map && value.keys().hasAll(fields) && value.keys().hasOnly(fields);
+    }
+
+    function stamp(value) {
+      return value.schemaVersion == 1
+        && value.revision is int && value.revision > 0
+        && value.sequence is int && value.sequence > 0
+        && value.operationId is string && value.operationId.matches('^[A-Za-z0-9_-]+$')
+        && value.updatedAt == request.time;
+    }
+
+    function versionStep(value) {
+      return value.revision == (resource == null ? 1 : resource.data.revision + 1);
+    }
+
+    function operation(uid, value) {
+      return /databases/$(database)/documents/users/$(uid)/operations/$(value.operationId);
+    }
+
+    function cursor(uid) {
+      return /databases/$(database)/documents/users/$(uid)/sync/state;
+    }
+
+    function notePath(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/notes/$(id);
+    }
+
+    function shiftPath(uid, id) {
+      return /databases/$(database)/documents/users/$(uid)/shifts/$(id);
+    }
+
+    function profilePath(uid) {
+      return /databases/$(database)/documents/users/$(uid)/profile/main;
+    }
+
+    function photoPath(uid) {
+      return /databases/$(database)/documents/users/$(uid)/profile/photo;
+    }
+
+    function targetPath(uid, key) {
+      let shiftId = key.split(':').size() == 2 ? key.split(':')[1] : '_invalid';
+      return key == 'profile' ? profilePath(uid)
+        : key == 'settings' ? /databases/$(database)/documents/users/$(uid)/settings/main
+        : shiftPath(uid, shiftId);
+    }
+
+    function sameWrite(left, right) {
+      return left.revision == right.revision && left.operationId == right.operationId
+        && left.sequence == right.sequence && left.updatedAt == right.updatedAt;
+    }
+
+    function commonWrite(uid, target, value) {
+      let receipt = getAfter(operation(uid, value)).data;
+      let state = getAfter(cursor(uid)).data;
+      return !exists(operation(uid, value))
+        && receipt.target == target && sameWrite(receipt, value)
+        && state.sequence == value.sequence && state.operationId == value.operationId;
+    }
+
+    function validRule(value) {
+      return exact(value, ['id', 'version', 'mode', 'intervalMinutes'])
+        && value.id is string && value.version is int && value.version > 0
+        && value.mode in ['none', 'nearest', 'down', 'up']
+        && value.intervalMinutes is int && value.intervalMinutes > 0;
+    }
+
+    function validDate(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function localTime(value) {
+      return exact(value, ['date', 'time', 'occurrence']) && validDate(value.date)
+        && value.time is string && value.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && value.occurrence in [null, 'earlier', 'later'];
+    }
+
+    function validEntry(value, date) {
+      return exact(value, ['createdAt', 'updatedAt', 'revision', 'calculationVersion',
+        'timezone', 'start', 'end', 'startDateTime', 'endDateTime', 'calculationRuleSnapshot',
+        'shiftDurationMinutes', 'totalBreakMinutes', 'actualWorkMinutes',
+        'roundedWorkMinutes', 'roundingDifferenceMinutes'])
+        && value.createdAt is string && value.updatedAt is string
+        && value.revision is int && value.revision > 0 && value.calculationVersion in [1, 2]
+        && value.timezone is string && localTime(value.start) && localTime(value.end)
+        && value.start.date == date && value.startDateTime is string && value.endDateTime is string
+        && validRule(value.calculationRuleSnapshot) && value.shiftDurationMinutes is int
+        && value.shiftDurationMinutes > 0 && value.totalBreakMinutes is int
+        && value.totalBreakMinutes >= 0 && value.totalBreakMinutes <= value.shiftDurationMinutes
+        && value.actualWorkMinutes is int && value.actualWorkMinutes >= 0
+        && value.roundedWorkMinutes is int && value.roundedWorkMinutes >= 0
+        && value.roundingDifferenceMinutes is int
+        && (value.calculationVersion == 1 || (value.actualWorkMinutes == value.shiftDurationMinutes - value.totalBreakMinutes
+          && value.roundingDifferenceMinutes == value.roundedWorkMinutes - value.actualWorkMinutes));
+    }
+
+    function validBreaks(value) {
+      let field = '([A-Za-z0-9_.-]|%[0-9A-F]{2})';
+      let bar = '[|]';
+      let row = field + '+' + bar + field + '+' + bar + field + '+'
+        + bar + '[0-9]+' + bar + '[0-9]+' + bar + '[1-9][0-9]*'
+        + bar + field + '*' + bar + field + '*' + bar + field + '*'
+        + bar + '(earlier|later)?' + bar + field + '*';
+      return value is string && value.matches('^(' + row + '(;' + row + ')*)?$');
+    }
+
+    function validShift(value) {
+      return exact(value, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt',
+        'context', 'workDate', 'status', 'archivedAt', 'originGuestId', 'hasNote', 'entry', 'breaks'])
+        && value.context == 'personal' && validDate(value.workDate) && value.hasNote is bool
+        && (value.originGuestId == null || value.originGuestId is string)
+        && ((value.status == 'archived' && value.archivedAt is string
+          && value.entry == null && value.breaks == '' && value.hasNote == false)
+          || (value.status == 'active' && value.archivedAt == null
+          && validEntry(value.entry, value.workDate) && validBreaks(value.breaks)));
+    }
+
+    function validNote(note) {
+      return exact(note, ['id', 'text', 'visibility', 'schemaVersion', 'revision', 'createdAt', 'updatedAt'])
+        && note.id is string && note.text is string && note.visibility == 'private'
+        && note.schemaVersion in [1, 2] && note.revision is int && note.revision > 0
+        && note.createdAt is string && note.updatedAt is string;
+    }
+
+    function validPreferences(value) {
+      return exact(value, ['durationFormat', 'weekStart', 'rule'])
+        && value.durationFormat in ['hoursMinutes', 'decimal']
+        && value.weekStart in [1, 7] && validRule(value.rule);
+    }
+
+    function validAvatar(uid, avatar) {
+      return (exact(avatar, ['kind']) && avatar.kind == 'automatic')
+        || (exact(avatar, ['kind', 'id']) && avatar.kind == 'built-in' && avatar.id is string)
+        || (exact(avatar, ['kind', 'photoRevision']) && avatar.kind == 'photo'
+          && avatar.photoRevision is int
+          && getAfter(photoPath(uid)).data.revision == avatar.photoRevision
+          && getAfter(photoPath(uid)).data.status == 'active');
+    }
+
     match /users/{uid} {
       allow get: if verifiedOwner(uid);
 
+      // Phase 2.1 read-only routes remain readable by their verified owner.
       match /entries/{entryId} {
         allow read: if verifiedOwner(uid);
-
         match /breaks/{breakId} {
           allow read: if verifiedOwner(uid);
         }
       }
 
-      match /notes/{entryId} {
+      match /shifts/{id} {
         allow read: if verifiedOwner(uid);
+        allow create, update: if verifiedOwner(uid)
+          && id.matches('^[A-Za-z0-9_-]+$')
+          && stamp(request.resource.data) && versionStep(request.resource.data)
+          && validShift(request.resource.data)
+          && (request.resource.data.originGuestId == null || request.resource.data.originGuestId == id)
+          && (resource == null || resource.data.originGuestId == request.resource.data.originGuestId)
+          && (resource == null || resource.data.status != 'archived' || request.resource.data.status == 'archived'
+            || getAfter(operation(uid, request.resource.data)).data.resolution == true)
+          && commonWrite(uid, 'shift:' + id, request.resource.data)
+          && sameWrite(getAfter(notePath(uid, id)).data, request.resource.data)
+          && (getAfter(notePath(uid, id)).data.note != null) == request.resource.data.hasNote;
+      }
+
+      match /notes/{id} {
+        allow read: if verifiedOwner(uid);
+        allow create, update: if verifiedOwner(uid) && stamp(request.resource.data)
+          && exact(request.resource.data, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt', 'shiftId', 'note'])
+          && request.resource.data.shiftId == id
+          && (request.resource.data.note == null || validNote(request.resource.data.note))
+          && sameWrite(getAfter(shiftPath(uid, id)).data, request.resource.data)
+          && commonWrite(uid, 'shift:' + id, request.resource.data);
+      }
+
+      match /settings/main {
+        allow get: if verifiedOwner(uid);
+        allow create, update: if verifiedOwner(uid) && stamp(request.resource.data)
+          && versionStep(request.resource.data)
+          && exact(request.resource.data, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt', 'preferences'])
+          && validPreferences(request.resource.data.preferences)
+          && commonWrite(uid, 'settings', request.resource.data);
+      }
+
+      match /profile/main {
+        allow get: if verifiedOwner(uid);
+        allow create, update: if verifiedOwner(uid) && stamp(request.resource.data)
+          && versionStep(request.resource.data)
+          && exact(request.resource.data, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt',
+            'firstName', 'lastName', 'birthDate', 'avatar'])
+          && (request.resource.data.firstName == null
+            || (request.resource.data.firstName is string && request.resource.data.firstName.size() <= 120))
+          && (request.resource.data.lastName == null
+            || (request.resource.data.lastName is string && request.resource.data.lastName.size() <= 120))
+          && (request.resource.data.birthDate == null || validDate(request.resource.data.birthDate))
+          && validAvatar(uid, request.resource.data.avatar)
+          && (resource == null || resource.data.avatar.kind != 'photo'
+            || request.resource.data.avatar.kind == 'photo'
+            || (getAfter(photoPath(uid)).data.status == 'removed'
+              && sameWrite(getAfter(photoPath(uid)).data, request.resource.data)))
+          && commonWrite(uid, 'profile', request.resource.data);
+      }
+
+      match /profile/photo {
+        allow get: if verifiedOwner(uid);
+        allow create, update: if verifiedOwner(uid) && stamp(request.resource.data)
+          && sameWrite(getAfter(profilePath(uid)).data, request.resource.data)
+          && commonWrite(uid, 'profile', request.resource.data)
+          && ((exact(request.resource.data, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt', 'status'])
+            && request.resource.data.status == 'removed' && getAfter(profilePath(uid)).data.avatar.kind != 'photo')
+          || (exact(request.resource.data, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt', 'status', 'mime', 'image'])
+            && request.resource.data.status == 'active' && request.resource.data.mime in ['image/jpeg', 'image/webp']
+            && request.resource.data.image is bytes && request.resource.data.image.size() > 0
+            && request.resource.data.image.size() <= 49152
+            && getAfter(profilePath(uid)).data.avatar.photoRevision == request.resource.data.revision));
+      }
+
+      match /sync/state {
+        allow get: if verifiedOwner(uid);
+        allow create, update: if verifiedOwner(uid)
+          && exact(request.resource.data, ['schemaVersion', 'sequence', 'operationId'])
+          && request.resource.data.schemaVersion == 1 && request.resource.data.sequence is int
+          && request.resource.data.sequence == (resource == null ? 1 : resource.data.sequence + 1)
+          && request.resource.data.operationId is string && !exists(operation(uid, request.resource.data))
+          && getAfter(operation(uid, request.resource.data)).data.sequence == request.resource.data.sequence;
+      }
+
+      match /operations/{id} {
+        allow read: if verifiedOwner(uid);
+        allow create: if verifiedOwner(uid) && stamp(request.resource.data)
+          && exact(request.resource.data, ['schemaVersion', 'revision', 'sequence', 'operationId', 'updatedAt',
+            'target', 'baseRevision', 'resolution'])
+          && request.resource.data.operationId == id
+          && request.resource.data.target is string
+          && request.resource.data.target.matches('^(settings|profile|shift:[A-Za-z0-9_-]+)$')
+          && request.resource.data.baseRevision is int && request.resource.data.baseRevision >= 0
+          && request.resource.data.revision == request.resource.data.baseRevision + 1
+          && request.resource.data.resolution is bool
+          && getAfter(cursor(uid)).data.sequence == request.resource.data.sequence
+          && getAfter(cursor(uid)).data.operationId == id
+          && sameWrite(getAfter(targetPath(uid, request.resource.data.target)).data, request.resource.data);
       }
     }
+
     match /{document=**} {
       allow read, write: if false;
     }

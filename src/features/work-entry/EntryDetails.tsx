@@ -15,12 +15,14 @@ export function EntryDetails({
   const { t, i18n } = useTranslation();
   const { entry, breaks, note } = record;
   const date = (value: string) => formatDate(value, i18n.language, { dateStyle: 'long' });
-  const duration = (minutes: number) => formatDuration(minutes, format, i18n.language);
+  const duration = (minutes: number) =>
+    formatDuration(minutes, entry.calculationPending ? 'hoursMinutes' : format, i18n.language);
   const clock = (value: LocalTime) =>
     value.date !== entry.workDate ? `${date(value.date)} · ${value.time}` : value.time;
   return (
     <Dialog title={t('entry.details')} onClose={onClose} compact dismissOnBackdrop>
       <div className="dialog-body details-body">
+        {entry.calculationPending && <p>{t('entry.provisional')}</p>}
         <dl className="details-metrics">
           <div>
             <dt>{t('entry.date')}</dt>

@@ -1,7 +1,13 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { getApp } from 'firebase/app';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import { useTranslation } from 'react-i18next';
 import { App } from '../../app/App';
-import { createEmulatorAuthentication } from '../../services/auth/firebaseEmulator';
+import { firestoreSync } from '../../services/sync/firestoreTransport';
+import {
+  createEmulatorAuthentication,
+  validEmulatorUrl,
+} from '../../services/auth/firebaseEmulator';
 
 const endpoint: string = import.meta.env.VITE_WORKTIMER_AUTH_EMULATOR_URL;
 
@@ -14,6 +20,15 @@ function loadAuthentication() {
 }
 
 const auth = loadAuthentication();
+const firestoreEndpoint: string | undefined = import.meta.env.VITE_WORKTIMER_FIRESTORE_EMULATOR_URL;
+const firestore =
+  auth && firestoreEndpoint && validEmulatorUrl(firestoreEndpoint)
+    ? getFirestore(getApp('worktimer-emulator'))
+    : undefined;
+if (firestore && firestoreEndpoint) {
+  const { hostname, port } = new URL(firestoreEndpoint);
+  connectFirestoreEmulator(firestore, hostname, Number(port));
+}
 
 export function EmulatorWorkspace() {
   const { t } = useTranslation();
@@ -32,6 +47,12 @@ function AuthenticatedWorkspace({
   const { t } = useTranslation();
   const session = useSyncExternalStore(auth.subscribe, auth.snapshot);
   const account = session.kind === 'account' ? session.account : undefined;
+
+  const uid = account?.uid;
+  const syncTransport = useMemo(
+    () => (firestore && uid ? firestoreSync(firestore, uid) : undefined),
+    [uid],
+  );
 
   useEffect(() => {
     if (!account) return;
@@ -59,5 +80,7 @@ function AuthenticatedWorkspace({
         {t('status.loading')}
       </div>
     );
-  return <App key={session.generation} auth={auth} account={account} />;
+  return (
+    <App key={session.generation} auth={auth} account={account} syncTransport={syncTransport} />
+  );
 }

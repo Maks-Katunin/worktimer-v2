@@ -143,6 +143,7 @@ export default {
     nextDay: 'Ends the next day',
     details: 'Shift details',
     timePlaceholder: 'HH:MM',
+    provisional: 'Actual duration. Rounding will be applied when account settings are available.',
     confirmRecalculation: 'I agree to recalculate this shift with the current formula.',
     start: 'Start time',
     end: 'End time',

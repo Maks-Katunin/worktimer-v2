@@ -18,7 +18,7 @@ import type {
 } from '../../domain/types';
 import { Dialog } from '../../components/Dialog';
 import { RevisionConflict } from '../../repositories/contracts';
-import { EntryValidationError, previewEntry } from '../../services/workEntries';
+import { EntryValidationError, previewEntry, PROVISIONAL_RULE } from '../../services/workEntries';
 import { useWorkspace } from '../../app/dependencies';
 import { BreakEditor } from './BreakEditor';
 import { TimeField } from './TimeField';
@@ -43,12 +43,14 @@ export function EntryEditor({
   initial,
   record,
   preferences,
+  settingsReady,
   onClose,
   onSaved,
 }: {
   initial: EntryDraft;
   record?: EntryRecord;
   preferences: UserPreferences;
+  settingsReady: boolean;
   onClose: () => void;
   onSaved: (kind: 'saved' | 'deleted') => void;
 }) {
@@ -65,13 +67,23 @@ export function EntryEditor({
   const inProgress = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const rule = record?.entry.calculationRuleSnapshot ?? preferences.rule;
+  const provisional = !settingsReady && (!record || record.entry.calculationPending);
+  const rule =
+    record && !record.entry.calculationPending
+      ? record.entry.calculationRuleSnapshot
+      : provisional
+        ? PROVISIONAL_RULE
+        : preferences.rule;
   const preview = previewEntry(draft, rule, record);
   const needsRecalculation =
     record?.entry.calculationVersion === 1 && preview.ok && preview.value.calculationVersion === 2;
   const automaticOvernight = !manualEndDate && draft.end.date !== draft.start.date;
   const duration = (minutes: number) =>
-    formatDuration(minutes, preferences.durationFormat, i18n.language);
+    formatDuration(
+      minutes,
+      provisional ? 'hoursMinutes' : preferences.durationFormat,
+      i18n.language,
+    );
 
   function changeStart(start: LocalTime) {
     setConfirmRecalculation(false);
@@ -366,6 +378,7 @@ export function EntryEditor({
               {t('entry.privacy')}
             </p>
           </fieldset>
+          {provisional && <p role="status">{t('entry.provisional')}</p>}
           <div className="calculation-box">
             <div className="calculation-total">
               <span>{t('entry.calculated')}</span>
